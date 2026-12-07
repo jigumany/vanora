@@ -1,0 +1,3 @@
+# Domain boundaries
+
+The initial application is a pragmatic modular monolith. Laravel owns HTTP/framework integration in standard locations. Introduce `app/Domains` only as real capabilities arrive. Expected future modules are Identity, Organisations, Workforce, Fleet, Services, Inventory, Pricing, Quotations, Bookings, Dispatch, Routing, Intelligence, Communications, Websites, Payments, Tracking and Compliance. Do not create empty placeholder classes. Controllers coordinate HTTP; application actions/domain services own business operations; Eloquent remains the persistence model where appropriate.

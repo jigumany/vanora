@@ -1,0 +1,15 @@
+.git
+.env
+**/.env
+apps/api/vendor
+apps/api/storage/logs
+apps/api/bootstrap/cache/*.php
+apps/web/node_modules
+apps/web/.pnpm-store
+apps/web/.next
+apps/web/.next-build
+apps/web/coverage
+/.pnpm-store
+**/node_modules
+**/vendor
+**/.DS_Store

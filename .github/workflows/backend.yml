@@ -1,0 +1,40 @@
+name: Backend quality
+on:
+  push:
+    paths: ['apps/api/**', '.github/workflows/backend.yml']
+  pull_request:
+    paths: ['apps/api/**', '.github/workflows/backend.yml']
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5
+        env: {POSTGRES_DB: vanora, POSTGRES_USER: vanora, POSTGRES_PASSWORD: vanora}
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U vanora -d vanora"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7.4.3-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: intl,pdo_pgsql,redis,pcntl,zip
+      - run: composer validate --strict
+        working-directory: apps/api
+      - run: composer install --no-interaction --prefer-dist --no-progress
+        working-directory: apps/api
+      - run: php artisan test
+        working-directory: apps/api
+        env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora, DB_USERNAME: vanora, DB_PASSWORD: vanora, REDIS_HOST: 127.0.0.1}
+      - run: ./vendor/bin/pint --test
+        working-directory: apps/api
+      - run: ./vendor/bin/phpstan analyse --memory-limit=1G
+        working-directory: apps/api

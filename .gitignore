@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+apps/api/.env
+apps/api/vendor/
+apps/api/bootstrap/cache/*.php
+apps/api/storage/*.key
+apps/api/storage/logs/*
+apps/web/node_modules/
+apps/web/.pnpm-store/
+apps/web/.next/
+apps/web/tsconfig.tsbuildinfo
+apps/web/coverage/
+apps/web/.turbo/
+/.pnpm-store/
+**/.DS_Store
+*.log

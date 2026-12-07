@@ -1,0 +1,3 @@
+# API conventions
+
+Implemented API paths use `/api/v1` and JSON. Keep health responses minimal. Future endpoints should use standard HTTP codes: 200/201 for success, 204 for empty success, 401 unauthenticated, 403 forbidden, 404 missing resource, 409 conflict, 422 validation, 429 throttled and 5xx for server failures. Validation errors use Laravel's JSON validation shape; avoid sensitive details. Add a request correlation ID to responses and structured logs. Paginate future collections. Critical future writes should support idempotency keys with documented retention and replay rules. Authentication and authorization are not yet implemented.

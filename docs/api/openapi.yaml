@@ -1,0 +1,43 @@
+openapi: 3.1.0
+info:
+  title: Vanora API
+  version: 1.0.0
+  description: Phase 01 process health and dependency readiness endpoints.
+servers:
+  - url: http://localhost:8000/api/v1
+paths:
+  /health:
+    get:
+      summary: Check application process health
+      responses:
+        '200':
+          description: Application process is responding.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+  /ready:
+    get:
+      summary: Check PostgreSQL and Redis readiness
+      responses:
+        '200':
+          description: Dependencies are ready.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+        '503':
+          description: A required dependency is unavailable.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+components:
+  schemas:
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, const: ok}
+    Readiness:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ready, unavailable]}
