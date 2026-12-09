@@ -1,0 +1,27 @@
+# Use only with compose.yaml. This redirects application processes to a dedicated
+# browser-test database and Redis namespace; postgres storage is unchanged.
+services:
+  web:
+    command: sh -c "corepack enable && pnpm start --hostname 0.0.0.0"
+  api:
+    environment: &e2e-env
+      DB_DATABASE: vanora_e2e
+      REDIS_PREFIX: vanora_e2e_
+      HORIZON_PREFIX: 'vanora_e2e_horizon:'
+  horizon:
+    environment: *e2e-env
+  scheduler:
+    environment: *e2e-env
+  browser:
+    image: ${E2E_BROWSER_IMAGE:-mcr.microsoft.com/playwright:v1.65.2-noble}
+    init: true
+    working_dir: /workspace/apps/web
+    volumes:
+      - ./:/workspace
+      - web_node_modules:/workspace/apps/web/node_modules
+    environment:
+      E2E_TARGET_DATABASE: vanora_e2e
+      E2E_CDP_URL: ${E2E_CDP_URL:-}
+    command: node e2e/run.mjs
+    depends_on:
+      web: { condition: service_healthy }

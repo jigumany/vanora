@@ -1,0 +1,8 @@
+<?php
+
+return [
+    'invitation_expires_hours' => (int) env('INVITATION_EXPIRES_HOURS', 72),
+    'outbox_max_attempts' => (int) env('OUTBOX_MAX_ATTEMPTS', 8),
+    'outbox_lease_minutes' => (int) env('OUTBOX_LEASE_MINUTES', 5),
+    'allow_unverified_platform_access_in_nonproduction' => (bool) env('VANORA_ALLOW_UNVERIFIED_PLATFORM_ACCESS', false),
+];

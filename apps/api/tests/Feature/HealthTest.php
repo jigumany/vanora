@@ -1,5 +1,13 @@
 <?php
 
+it('isolates its database, cache, sessions and mail from Compose settings', function () {
+    expect(DB::selectOne('select current_database() as name')->name)->toBe('vanora_test')
+        ->and(config('cache.default'))->toBe('array')
+        ->and(config('session.driver'))->toBe('array')
+        ->and(config('mail.default'))->toBe('array')
+        ->and(config('app.env'))->toBe('testing');
+});
+
 it('reports the application process is healthy', function () {
     $this->getJson('/api/v1/health')->assertOk()->assertJson(['status' => 'ok']);
 });

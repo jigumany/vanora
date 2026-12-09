@@ -16,6 +16,13 @@ services:
       APP_DEBUG: ${APP_DEBUG:-true}
       APP_KEY: ${APP_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:8000}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:3000,127.0.0.1:3000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      SESSION_DOMAIN: ${SESSION_DOMAIN:-}
+      SESSION_DRIVER: ${SESSION_DRIVER:-database}
+      SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
+      SESSION_SAME_SITE: ${SESSION_SAME_SITE:-lax}
       LOG_CHANNEL: stderr
       DB_CONNECTION: pgsql
       DB_HOST: postgres
@@ -58,14 +65,17 @@ services:
     image: node:24.11.1-alpine3.22
     init: true
     working_dir: /workspace/apps/web
-    command: sh -c "corepack enable && corepack prepare pnpm@10.24.0 --activate && pnpm install --store-dir /pnpm/store --frozen-lockfile && pnpm dev --hostname 0.0.0.0"
+    command: sh -c "corepack enable && corepack prepare pnpm@10.24.0 --activate && pnpm install --store-dir /pnpm/store --frozen-lockfile && pnpm dev --webpack --hostname 0.0.0.0"
     ports: ["${WEB_PORT:-3000}:3000"]
     volumes:
       - ./:/workspace
       - web_node_modules:/workspace/apps/web/node_modules
+      - web_next:/workspace/apps/web/.next
+      - web_corepack:/root/.cache/node/corepack
       - web_pnpm_store:/pnpm/store
     environment:
       NEXT_TELEMETRY_DISABLED: "1"
+      npm_config_store_dir: /pnpm/store
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://nginx/api/v1}
       NEXT_PUBLIC_API_URL: ${API_BROWSER_URL:-http://localhost:8000}/api/v1
     depends_on:
@@ -142,4 +152,6 @@ volumes:
   postgres_data:
   redis_data:
   web_node_modules:
+  web_next:
+  web_corepack:
   web_pnpm_store:

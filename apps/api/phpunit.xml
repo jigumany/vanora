@@ -1,6 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd" bootstrap="vendor/autoload.php" colors="true">
-  <testsuites><testsuite name="Feature"><directory>tests/Feature</directory></testsuite><testsuite name="Unit"><directory>tests/Unit</directory></testsuite></testsuites>
+  <testsuites><testsuite name="Feature"><directory>tests/Feature</directory></testsuite><testsuite name="Unit"><directory>tests/Unit</directory></testsuite><testsuite name="ZConcurrency"><directory>tests/Concurrency</directory></testsuite></testsuites>
   <source><include><directory>app</directory></include></source>
-  <php><env name="APP_ENV" value="testing"/><env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="/><env name="BCRYPT_ROUNDS" value="4"/><env name="CACHE_STORE" value="array"/><env name="DB_CONNECTION" value="pgsql"/><env name="LOG_CHANNEL" value="stderr"/><env name="MAIL_MAILER" value="array"/><env name="QUEUE_CONNECTION" value="redis"/><env name="SESSION_DRIVER" value="array"/></php>
+  <php>
+    <env name="APP_ENV" value="testing" force="true"/>
+    <env name="APP_KEY" value="base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=" force="true"/>
+    <env name="BCRYPT_ROUNDS" value="4" force="true"/>
+    <env name="CACHE_STORE" value="array" force="true"/>
+    <env name="DB_CONNECTION" value="pgsql" force="true"/>
+    <env name="DB_DATABASE" value="vanora_test" force="true"/>
+    <env name="LOG_CHANNEL" value="stderr" force="true"/>
+    <env name="MAIL_MAILER" value="array" force="true"/>
+    <env name="REDIS_PREFIX" value="vanora_backend_test_" force="true"/>
+    <env name="HORIZON_PREFIX" value="vanora_backend_test_horizon:" force="true"/>
+    <env name="QUEUE_CONNECTION" value="redis" force="true"/>
+    <env name="SESSION_DRIVER" value="array" force="true"/>
+  </php>
 </phpunit>

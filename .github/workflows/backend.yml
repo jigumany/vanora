@@ -10,10 +10,10 @@ jobs:
     services:
       postgres:
         image: postgis/postgis:17-3.5
-        env: {POSTGRES_DB: vanora, POSTGRES_USER: vanora, POSTGRES_PASSWORD: vanora}
+        env: {POSTGRES_DB: vanora_test, POSTGRES_USER: vanora, POSTGRES_PASSWORD: vanora}
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U vanora -d vanora"
+          --health-cmd "pg_isready -U vanora -d vanora_test"
           --health-interval 5s --health-timeout 5s --health-retries 10
       redis:
         image: redis:7.4.3-alpine
@@ -31,9 +31,14 @@ jobs:
         working-directory: apps/api
       - run: composer install --no-interaction --prefer-dist --no-progress
         working-directory: apps/api
+      - run: cp .env.example .env
+        working-directory: apps/api
+      - run: php artisan migrate --force
+        working-directory: apps/api
+        env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora_test, DB_USERNAME: vanora, DB_PASSWORD: vanora}
       - run: php artisan test
         working-directory: apps/api
-        env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora, DB_USERNAME: vanora, DB_PASSWORD: vanora, REDIS_HOST: 127.0.0.1}
+        env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora_test, DB_USERNAME: vanora, DB_PASSWORD: vanora, REDIS_HOST: 127.0.0.1}
       - run: ./vendor/bin/pint --test
         working-directory: apps/api
       - run: ./vendor/bin/phpstan analyse --memory-limit=1G

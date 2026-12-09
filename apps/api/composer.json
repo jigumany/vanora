@@ -6,11 +6,13 @@
   "license": "proprietary",
   "require": {
     "php": "^8.4",
+    "laravel/fortify": "^1.44",
     "laravel/framework": "^13.0",
     "laravel/horizon": "^5.47",
     "laravel/sanctum": "^4.0"
   },
   "require-dev": {
+    "fakerphp/faker": "^1.24",
     "larastan/larastan": "^3.10",
     "laravel/pint": "^1.32",
     "pestphp/pest": "^4.0",
@@ -29,5 +31,3 @@
   "minimum-stability": "stable",
   "prefer-stable": true
 }
-
-

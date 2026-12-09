@@ -1,0 +1,46 @@
+# Linux-native acceptance runtime. Development compose.yaml stays bind-mounted.
+services:
+  snapshot:
+    image: node:24.11.1-alpine3.22
+    working_dir: /verification
+    volumes:
+      - verification_source:/verification
+    command: sleep infinity
+  api:
+    volumes:
+      - verification_source:/var/www/html
+    environment: &verification-key
+      APP_KEY: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
+  nginx:
+    volumes: !override
+      - type: volume
+        source: verification_source
+        target: /var/www/html
+        read_only: true
+      - type: volume
+        source: verification_source
+        target: /etc/nginx/conf.d
+        read_only: true
+        volume:
+          subpath: infrastructure/docker/nginx
+  postgres:
+    volumes: !override
+      - postgres_data:/var/lib/postgresql/data
+  horizon:
+    volumes:
+      - verification_source:/var/www/html
+    environment: *verification-key
+  scheduler:
+    volumes:
+      - verification_source:/var/www/html
+    environment: *verification-key
+  web:
+    volumes:
+      - verification_source:/workspace
+      - verification_next:/workspace/apps/web/.next
+  browser:
+    volumes:
+      - verification_source:/workspace
+volumes:
+  verification_source:
+  verification_next:

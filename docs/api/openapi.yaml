@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Vanora API
   version: 1.0.0
-  description: Phase 01 process health and dependency readiness endpoints.
+  description: Implemented Phase 01 health/readiness and Phase 02 identity, membership-based organisation, invitation, audit, outbox and platform administration routes. Future transport business routes are not represented.
 servers:
   - url: http://localhost:8000/api/v1
 paths:
@@ -29,7 +29,443 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Readiness'}
+  /auth/register:
+    post:
+      summary: Register a user and dispatch email verification
+      requestBody: {$ref: '#/components/requestBodies/Register'}
+      responses:
+        '201': {description: User created}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {description: Rate limit exceeded}
+  /auth/login:
+    post:
+      summary: Create a first-party browser session
+      requestBody: {$ref: '#/components/requestBodies/Login'}
+      responses:
+        '200': {description: Authenticated user}
+        '419': {description: CSRF validation failed}
+        '422': {description: Invalid credentials or input}
+        '429': {description: Rate limit exceeded}
+  /auth/logout:
+    post:
+      summary: Invalidate the current browser session
+      security: [{cookieSession: []}]
+      responses:
+        '204': {description: Session invalidated}
+        '401': {description: Unauthenticated}
+  /auth/me:
+    get:
+      summary: Return the current account
+      security: [{cookieSession: []}]
+      responses:
+        '200': {description: Current user}
+        '401': {description: Unauthenticated}
+  /auth/forgot-password:
+    post:
+      summary: Send password reset instructions without disclosing account existence
+      requestBody: {$ref: '#/components/requestBodies/Email'}
+      responses:
+        '200': {description: Generic response}
+        '422': {$ref: '#/components/responses/ValidationError'}
+        '429': {description: Rate limit exceeded}
+  /auth/reset-password:
+    post:
+      summary: Reset a password with a valid reset token
+      requestBody: {$ref: '#/components/requestBodies/ResetPassword'}
+      responses:
+        '200': {description: Password reset}
+        '422': {description: Invalid or expired token / validation error}
+  /auth/change-password:
+    post:
+      summary: Change the authenticated user's password
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/ChangePassword'}
+      responses:
+        '200': {description: Password changed}
+        '401': {description: Unauthenticated}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /auth/email/verification-notification:
+    post:
+      summary: Resend email verification instructions
+      security: [{cookieSession: []}]
+      responses:
+        '202': {description: Verification notification dispatched}
+        '204': {description: Email already verified}
+        '401': {description: Unauthenticated}
+  /auth/email/verify/{id}/{hash}:
+    get:
+      summary: Verify email through a signed link
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: hash, in: path, required: true, schema: {type: string}}
+        - {name: expires, in: query, required: true, schema: {type: integer}}
+        - {name: signature, in: query, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Email verified}
+        '403': {description: Invalid signature or email hash}
+        '401': {description: Unauthenticated}
+  /organisations:
+    get:
+      summary: List organisations for the current verified user
+      security: [{cookieSession: []}]
+      responses:
+        '200': {description: Paginated organisation resources}
+        '401': {description: Unauthenticated}
+        '403': {description: Email verification required or account unavailable}
+    post:
+      summary: Create an organisation and owner membership atomically
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/Organisation'}
+      responses:
+        '201': {description: Organisation created with active owner membership}
+        '401': {description: Unauthenticated}
+        '403': {description: Email verification required or account unavailable}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /organisations/{organisation}:
+    parameters:
+      - {name: organisation, in: path, required: true, description: Public ULID, schema: {type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'}}
+    get:
+      summary: Read a member organisation profile
+      security: [{cookieSession: []}]
+      responses:
+        '200': {description: Organisation resource}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '404': {description: Organisation unavailable to the current user}
+    patch:
+      summary: Update a member organisation profile
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/Organisation'}
+      responses:
+        '200': {description: Updated organisation resource}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '404': {description: Organisation unavailable to the current user}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /organisations/{organisation}/submit:
+    post:
+      summary: Submit an eligible organisation for verification review
+      security: [{cookieSession: []}]
+      parameters:
+        - {name: organisation, in: path, required: true, description: Public ULID, schema: {type: string}}
+      responses:
+        '200': {description: Submitted}
+        '401': {description: Unauthenticated}
+        '403': {description: Forbidden}
+        '404': {description: Organisation unavailable to the current user}
+        '409': {description: Invalid lifecycle transition}
+  /organisations/{organisation}/members:
+    parameters:
+      - {name: organisation, in: path, required: true, schema: {type: string}}
+    get:
+      summary: List current organisation memberships
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated memberships}, '403': {description: Forbidden}, '404': {description: Organisation unavailable}}
+  /organisations/{organisation}/members/leave:
+    post:
+      summary: Leave the selected organisation
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      responses: {'204': {description: Membership revoked}, '403': {description: Forbidden}, '404': {description: Organisation unavailable}, '422': {description: Last-owner invariant would be violated}}
+  /organisations/{organisation}/members/{membership}:
+    parameters:
+      - {name: organisation, in: path, required: true, schema: {type: string}}
+      - {name: membership, in: path, required: true, description: Membership public ULID scoped to the selected organisation, schema: {type: string}}
+    get:
+      summary: View a membership in the selected organisation
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Membership resource}, '403': {description: Forbidden}, '404': {description: Membership unavailable}}
+    patch:
+      summary: Change a member role within the actor's authority
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/MembershipRole'}
+      responses: {'200': {description: Updated membership}, '403': {description: Forbidden}, '404': {description: Membership unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+    delete:
+      summary: Revoke a membership
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Membership revoked}, '403': {description: Forbidden}, '404': {description: Membership unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /organisations/{organisation}/members/{membership}/suspend:
+    post:
+      summary: Suspend a membership
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}, {name: membership, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Membership suspended}, '403': {description: Forbidden}, '404': {description: Membership unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /organisations/{organisation}/members/{membership}/reactivate:
+    post:
+      summary: Reactivate a suspended membership
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}, {name: membership, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Membership active}, '403': {description: Forbidden}, '404': {description: Membership unavailable}}
+  /organisations/{organisation}/ownership/transfer:
+    post:
+      summary: Transfer organisation ownership to an eligible active member
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/OwnershipTransfer'}
+      responses: {'200': {description: New owner membership}, '403': {description: Forbidden}, '404': {description: Member unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /organisations/{organisation}/invitations:
+    parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: List invitations for the selected organisation
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated invitations}, '403': {description: Forbidden}, '404': {description: Organisation unavailable}}
+    post:
+      summary: Invite an email address to the selected organisation
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/Invitation'}
+      responses: {'201': {description: Invitation created; token is never returned}, '403': {description: Forbidden}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}, '429': {description: Rate limit exceeded}}
+  /organisations/{organisation}/invitations/{invitation}:
+    delete:
+      summary: Revoke an invitation scoped to the selected organisation
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}, {name: invitation, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Revoked invitation resource}, '403': {description: Forbidden}, '404': {description: Invitation unavailable}}
+  /organisations/{organisation}/invitations/{invitation}/resend:
+    post:
+      summary: Rotate and resend a pending invitation
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}, {name: invitation, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Rotated invitation resource}, '403': {description: Forbidden}, '404': {description: Invitation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}, '429': {description: Rate limit exceeded}}
+  /invitations/accept:
+    post:
+      summary: Accept a single-use invitation for the verified recipient
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/InvitationAcceptance'}
+      responses: {'201': {description: Membership created or reactivated}, '403': {description: Recipient is not eligible}, '404': {description: Invitation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}, '429': {description: Rate limit exceeded}}
+  /organisations/{organisation}/audit-events:
+    get:
+      summary: List audit records for the selected organisation
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Paginated tenant-scoped audit events}, '403': {description: Forbidden}, '404': {description: Organisation unavailable}}
+  /platform/audit-events:
+    get:
+      summary: List platform audit records
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated platform audit events}, '403': {description: Forbidden}}
+  /platform/organisations:
+    get:
+      summary: List organisations for authorized platform administration
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated organisations}, '403': {description: Forbidden; platform administration is locked outside local/testing}}
+  /platform/organisations/{organisation}:
+    parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+    get:
+      summary: View an organisation in platform scope
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Organisation resource}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}}
+  /platform/organisations/{organisation}/review:
+    post:
+      summary: Start a verification review
+      requestBody: {$ref: '#/components/requestBodies/OptionalAdministrativeReason'}
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Organisation enters review}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/organisations/{organisation}/request-information:
+    post:
+      summary: Request additional verification information
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: Organisation requires more information}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/organisations/{organisation}/approve:
+    post:
+      summary: Approve an organisation verification application
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/OptionalAdministrativeReason'}
+      responses: {'200': {description: Organisation approved}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/organisations/{organisation}/reject:
+    post:
+      summary: Reject an organisation verification application
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: Organisation rejected}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/organisations/{organisation}/suspend:
+    post:
+      summary: Suspend an organisation's operational access
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: Organisation suspended}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/organisations/{organisation}/reactivate:
+    post:
+      summary: Reactivate an organisation's operational access
+      security: [{cookieSession: []}]
+      parameters: [{name: organisation, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: Transitioned organisation}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: Organisation unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/users/{user}/roles:
+    parameters: [{name: user, in: path, required: true, schema: {type: string}}]
+    post:
+      summary: Assign an isolated platform role as a super administrator
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/PlatformRole'}
+      responses: {'200': {description: User with updated platform role assignment}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: User or role unavailable}}
+  /platform/users/{user}/roles/{role}:
+    delete:
+      summary: Revoke a platform role as a super administrator
+      security: [{cookieSession: []}]
+      parameters: [{name: user, in: path, required: true, schema: {type: string}}, {name: role, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: User with updated platform role assignment}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: User or role unavailable}}
+  /platform/users/{user}/suspend:
+    post:
+      summary: Suspend a user after protecting any sole-owner organisations
+      security: [{cookieSession: []}]
+      parameters: [{name: user, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: User suspended and sessions/tokens revoked}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: User unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
+  /platform/users/{user}/reactivate:
+    post:
+      summary: Reactivate a suspended user
+      security: [{cookieSession: []}]
+      parameters: [{name: user, in: path, required: true, schema: {type: string}}]
+      requestBody: {$ref: '#/components/requestBodies/AdministrativeReason'}
+      responses: {'200': {description: User reactivated}, '403': {description: Forbidden; platform administration is locked outside local/testing}, '404': {description: User unavailable}, '422': {$ref: '#/components/responses/ValidationError'}}
 components:
+  securitySchemes:
+    cookieSession:
+      type: apiKey
+      in: cookie
+      name: vanora-session
+      description: Sanctum first-party session (cookie name depends on APP_NAME or SESSION_COOKIE); unsafe requests require X-XSRF-TOKEN after GET /sanctum/csrf-cookie. Platform administration is locked outside local/testing until full per-session MFA is implemented.
+  requestBodies:
+    Register:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [first_name, last_name, email, password, password_confirmation]
+            properties:
+              first_name: {type: string, maxLength: 100}
+              last_name: {type: string, maxLength: 100}
+              email: {type: string, format: email}
+              password: {type: string, minLength: 8}
+              password_confirmation: {type: string}
+    Login:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, password]
+            properties:
+              email: {type: string, format: email}
+              password: {type: string, writeOnly: true}
+              remember: {type: boolean}
+    Email:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email]
+            properties: {email: {type: string, format: email}}
+    ResetPassword:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [token, email, password, password_confirmation]
+            properties:
+              token: {type: string, writeOnly: true}
+              email: {type: string, format: email}
+              password: {type: string, minLength: 12, writeOnly: true}
+              password_confirmation: {type: string, writeOnly: true}
+    ChangePassword:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [current_password, password, password_confirmation]
+            properties:
+              current_password: {type: string, writeOnly: true}
+              password: {type: string, minLength: 12, writeOnly: true}
+              password_confirmation: {type: string, writeOnly: true}
+    Organisation:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name, slug, type]
+            properties:
+              name: {type: string, maxLength: 160}
+              legal_name: {type: [string, 'null'], maxLength: 200}
+              slug: {type: string, maxLength: 160}
+              type: {type: string, enum: [independent_operator, transport_company]}
+              contact_email: {type: [string, 'null'], format: email}
+              contact_phone: {type: [string, 'null'], maxLength: 32}
+    MembershipRole:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [role]
+            properties: {role: {type: string}}
+    OwnershipTransfer:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [membership_id]
+            properties: {membership_id: {type: string}}
+    Invitation:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [email, role]
+            properties: {email: {type: string, format: email}, role: {type: string}}
+    InvitationAcceptance:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [invitation_id, token]
+            properties: {invitation_id: {type: string}, token: {type: string, writeOnly: true}}
+    PlatformRole:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [role]
+            properties: {role: {type: string}}
+    OptionalAdministrativeReason:
+      required: false
+      content:
+        application/json:
+          schema:
+            type: object
+            properties: {reason: {type: [string, 'null'], maxLength: 500}}
+    AdministrativeReason:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [reason]
+            properties: {reason: {type: string, maxLength: 500}}
+  responses:
+    ValidationError:
+      description: Request validation failed.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message, errors]
+            properties:
+              message: {type: string}
+              errors: {type: object, additionalProperties: {type: array, items: {type: string}}}
   schemas:
     Health:
       type: object

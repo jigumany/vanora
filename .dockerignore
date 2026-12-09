@@ -13,3 +13,9 @@ apps/web/coverage
 **/node_modules
 **/vendor
 **/.DS_Store
+
+apps/api/storage/app
+apps/api/storage/framework
+apps/web/test-results
+apps/web/playwright-report
+apps/web/.next-production

@@ -1,0 +1,61 @@
+<?php
+
+namespace App\Domains\Outbox;
+
+use App\Mail\OrganisationInvitationMail;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
+
+final class DeliverOutboxEvent
+{
+    public function handle(string $eventId, int $attempt): void
+    {
+        $event = DB::table('outbox_events')->where('id', $eventId)->where('status', 'processing')->where('attempts', $attempt)->first();
+        if (! $event) {
+            return;
+        }
+
+        try {
+            $payload = json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR);
+            if ($event->event_type === 'organisation.created.v1') {
+                // Creation currently has no external side effect; consuming the versioned event clears it safely.
+            } elseif ($event->event_type === 'organisation.invitation.created.v1') {
+                $invitation = DB::table('organisation_invitations as invitations')
+                    ->join('organisations', 'organisations.id', '=', 'invitations.organisation_id')
+                    ->where('invitations.organisation_id', $event->organisation_id)
+                    ->where('invitations.public_id', $payload['invitation_id'])->first([
+                        'invitations.email', 'invitations.token_hash', 'invitations.expires_at',
+                        'invitations.accepted_at', 'invitations.revoked_at', 'organisations.name',
+                    ]);
+                if ($invitation && ! $invitation->accepted_at && ! $invitation->revoked_at && $invitation->expires_at > now()) {
+                    $token = Crypt::decryptString($payload['encrypted_token']);
+                    if (hash_equals($invitation->token_hash, hash('sha256', $token))) {
+                        $url = rtrim((string) config('app.frontend_url'), '/').'/invitations/accept#invitation_id='.urlencode($payload['invitation_id']).'&token='.urlencode($token);
+                        Mail::to($invitation->email)->send(new OrganisationInvitationMail($invitation->name, $url, config('vanora.invitation_expires_hours', 72)));
+                    }
+                }
+            } else {
+                throw new \UnexpectedValueException('Unsupported outbox event type.');
+            }
+
+            $completedPayload = $event->event_type === 'organisation.invitation.created.v1'
+                ? ['invitation_id' => $payload['invitation_id']]
+                : ['organisation_id' => $payload['organisation_id']];
+
+            DB::table('outbox_events')->where('id', $eventId)->where('attempts', $attempt)->update([
+                'status' => 'processed', 'processed_at' => now(), 'locked_at' => null,
+                'payload' => json_encode($completedPayload, JSON_THROW_ON_ERROR),
+                'last_error' => null, 'updated_at' => now(),
+            ]);
+        } catch (\Throwable $exception) {
+            $maxAttempts = config('vanora.outbox_max_attempts', 8);
+            $delayMinutes = min(60, 2 ** min($attempt, 6));
+            DB::table('outbox_events')->where('id', $eventId)->where('attempts', $attempt)->update([
+                'status' => $attempt >= $maxAttempts ? 'failed' : 'pending',
+                'available_at' => now()->addMinutes($delayMinutes), 'locked_at' => null,
+                'last_error' => class_basename($exception), 'updated_at' => now(),
+            ]);
+        }
+    }
+}

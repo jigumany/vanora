@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\RequestCorrelationId;
+use App\Http\Middleware\RequirePlatformMfa;
+use App\Http\Middleware\ResolveOrganisationContext;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -15,6 +18,12 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->append(RequestCorrelationId::class);
+        $middleware->statefulApi();
+        $middleware->alias([
+            'tenant.organisation' => ResolveOrganisationContext::class,
+            'account.active' => EnsureActiveUser::class,
+            'platform.mfa' => RequirePlatformMfa::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

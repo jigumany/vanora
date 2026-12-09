@@ -1,0 +1,23 @@
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+
+if (process.env.E2E_TARGET_DATABASE !== 'vanora_e2e') {
+  throw new Error('Browser tests require compose.e2e.yaml.');
+}
+// Preserve real localhost origins/cookie behavior while forwarding transport.
+const servers = await Promise.all([[3000, 'web', 3000], [8000, 'nginx', 80]].map(
+  ([port, hostname, targetPort]) => new Promise((resolve) => {
+    const server = http.createServer((request, response) => {
+      const upstream = http.request({ hostname, port: targetPort, path: request.url,
+        method: request.method, headers: request.headers }, (result) => {
+        response.writeHead(result.statusCode, result.headers);
+        result.pipe(response);
+      });
+      upstream.on('error', () => { response.writeHead(502); response.end(); });
+      request.pipe(upstream);
+    });
+    server.listen(port, '127.0.0.1', () => resolve(server));
+  }),
+));
+const child = spawn('node', ['node_modules/@playwright/test/cli.js', 'test'], { stdio: 'inherit' });
+child.on('exit', (code) => { servers.forEach((server) => server.close()); process.exitCode = code ?? 1; });

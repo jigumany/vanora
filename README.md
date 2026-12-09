@@ -1,10 +1,10 @@
 # Vanora
 
-Vanora is a UK-focused logistics SaaS and transport marketplace. This repository is the Phase 01 foundation: one Laravel API, one Next.js app and Docker Compose development dependencies. Product workflows are intentionally not implemented yet.
+Vanora is a UK logistics SaaS and transport marketplace. The MVP is a modular Laravel API and one Next.js App Router application in a Docker Compose monorepo. Phase 02 implements identity, organisation membership, tenancy boundaries, invitations, RBAC, platform review, audit and an outbox. See [the Phase 02 report](docs/phases/phase-02-identity-tenancy.md) and [acceptance checklist](docs/phases/phase-02-acceptance.md) for verified status and blockers.
 
 ## Requirements
 
-Install Git and Docker Desktop with its WSL2 engine enabled. No host PHP, Composer, Node.js, PostgreSQL or Redis installation is needed. PowerShell commands below work from the repository root.
+Install Git and Docker Desktop with its WSL2 engine enabled. Host PHP, Composer, Node.js, PostgreSQL and Redis are not required. Run these PowerShell commands from the repository root.
 
 ## First start
 
@@ -14,37 +14,80 @@ Copy-Item apps/api/.env.example apps/api/.env
 docker compose build
 docker compose run --rm api composer install
 docker compose run --rm api php artisan key:generate --show
-docker compose up -d
-docker compose exec api php artisan migrate
 ```
 
-Copy the generated key into root `.env` as `APP_KEY`. Generate it once, not on restarts. The API currently has no business migrations.
+Copy the generated key into both the root Compose `.env` and `apps/api/.env` as `APP_KEY`; Compose supplies this variable to the application services. Keep both files local; neither is committed. Generate the key once. Then start and initialize:
+
+```powershell
+docker compose up -d
+docker compose exec api php artisan migrate --force
+docker compose exec api php artisan db:seed --force
+```
+
+The seeder creates role and permission definitions; it does not create administrator credentials. PostgreSQL and Redis have named persistent volumes. `docker compose stop` preserves their data. Never use `docker compose down -v` for routine development.
 
 ## Daily commands
 
 ```powershell
-docker compose up -d                 # start services; database data persists
-docker compose stop                  # stop without removing data
-docker compose build                 # rebuild images
+docker compose up -d
+docker compose stop
+docker compose build
 docker compose exec api php artisan about
-docker compose exec api composer require vendor/package
-docker compose exec api php artisan migrate
-docker compose exec api php artisan test
+docker compose exec api php artisan migrate --force
+docker compose exec api composer validate --strict
+docker compose exec api php artisan test --compact
 docker compose exec api ./vendor/bin/pint --test
-docker compose exec api ./vendor/bin/phpstan analyse
-docker compose exec web pnpm test
+docker compose exec api ./vendor/bin/phpstan analyse --memory-limit=1G
+docker compose exec web pnpm install --frozen-lockfile
 docker compose exec web pnpm typecheck
 docker compose exec web pnpm lint
+docker compose exec web pnpm test
 docker compose exec web pnpm build
 docker compose logs -f api web horizon scheduler
 Invoke-WebRequest http://localhost:8000/api/v1/health
 Invoke-WebRequest http://localhost:8000/api/v1/ready
 ```
 
-Avoid `docker compose down -v`: it removes persistent database volumes. Postgres and Redis are private to the Compose network. Local URLs: [web](http://localhost:3000), [API](http://localhost:8000/api/v1/health), [Mailpit](http://localhost:8025).
+Feature tests are pinned by `phpunit.xml` to PostgreSQL database `vanora_test`; they must never reset `vanora`. The independent-process concurrency suite migrates and rolls back the `vanora_test` schema, leaving only the migration table afterward. Before each subsequent full local suite run, prepare the test database explicitly:
 
-## Dependency locks
+```powershell
+docker compose exec -e DB_DATABASE=vanora_test -e APP_ENV=testing api php artisan migrate:fresh --force --seed
+docker compose exec api php artisan test --compact
+```
 
-Commit `apps/api/composer.lock` and `apps/web/pnpm-lock.yaml`; routine installs use `composer install` and `pnpm install --frozen-lockfile`. The web service stores `node_modules` and pnpm's package store in named Docker volumes to avoid slow Windows bind-mount I/O.
+The first command is destructive only to the isolated `vanora_test` database. Confirm its target with `docker compose exec -e DB_DATABASE=vanora_test -e APP_ENV=testing api php artisan db:show` before running it. Do not run `migrate:fresh` against the development database.
 
-See [development environment](docs/architecture/development-environment.md) and [Phase 01 record](docs/phases/phase-01-foundation.md) for current status and constraints.
+## Services
+
+- Web: [http://localhost:3000](http://localhost:3000)
+- API health: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
+- API readiness: [http://localhost:8000/api/v1/ready](http://localhost:8000/api/v1/ready)
+- Mailpit: [http://localhost:8025](http://localhost:8025)
+- Registration: [http://localhost:3000/register](http://localhost:3000/register)
+- Login: [http://localhost:3000/login](http://localhost:3000/login)
+- Workspace: [http://localhost:3000/app](http://localhost:3000/app)
+
+The current browser session model uses Sanctum stateful cookies, CSRF and credentialed CORS; browser tokens are not stored in localStorage. PostgreSQL and Redis are internal-only. Web dependencies and pnpm package data use named volumes to reduce Windows bind-mount I/O. Compose points pnpm at `/pnpm/store`; keep the store setting when running pnpm commands inside the web container. PHPUnit forces its test environment values so Compose local settings cannot leak into tests. Use a Docker context that can reach Docker Desktop's WSL2 engine.
+
+## Complete acceptance verification
+
+```powershell
+./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-linux
+# Optional fallback if Chrome is already installed:
+./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-linux -UseInstalledChrome
+```
+
+The pipeline runs backend, frontend, build and real-browser checks in an isolated Linux-native snapshot. It uses `vanora_test` and `vanora_e2e`, separate Redis namespaces and a separate Next build cache. It restores normal development containers afterward, including on failure. It does not remove database volumes or reset `vanora`. Avoid running it concurrently with another verification run. The default browser runs in the pinned Playwright Docker image; the optional Windows Chrome fallback requires no host PHP or Node.
+
+```powershell
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atc "SELECT PostGIS_Full_Version();"'
+docker compose exec redis redis-cli ping
+docker compose exec api php artisan horizon:status
+docker compose exec api php artisan schedule:list
+```
+
+## Documentation and phase status
+
+See [development environment](docs/architecture/development-environment.md), [identity and access](docs/architecture/identity-and-access.md), [audit and outbox](docs/architecture/audit-and-outbox.md), and [Phase 02 acceptance](docs/phases/phase-02-acceptance.md). On 2026-12-09, the backend passed 46 tests / 242 assertions, Pint and Larastan passed, and frontend TypeScript, ESLint, Vitest (2 tests), production build and both real Chrome browser tests passed. Browser acceptance covers cookies/CSRF, invitation delivery, tenant isolation, membership/ownership, platform review and password recovery.
+
+Full MFA enrollment, per-session challenge and recovery remain a production launch prerequisite. Platform administration is blocked outside local/testing, including accounts with old enrollment timestamps. Phase 03 is authorised once the Phase 02 handoff is complete; it does not authorise production deployment. Remote GitHub Actions has not been executed; local workflow YAML/structure validation passed.
