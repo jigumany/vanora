@@ -48,7 +48,7 @@ Invoke-WebRequest http://localhost:8000/api/v1/health
 Invoke-WebRequest http://localhost:8000/api/v1/ready
 ```
 
-Feature tests are pinned by `phpunit.xml` to PostgreSQL database `vanora_test`; they must never reset `vanora`. The independent-process concurrency suite migrates and rolls back the `vanora_test` schema, leaving only the migration table afterward. Before each subsequent full local suite run, prepare the test database explicitly:
+Feature tests are pinned by `phpunit.xml` to PostgreSQL database `vanora_test`; they must never reset `vanora`. Independent-process concurrency tests use the public schema of `vanora_test`. The acceptance workflow prepares this dedicated database before running the suite. Before a local suite run, prepare the test database explicitly:
 
 ```powershell
 docker compose exec -e DB_DATABASE=vanora_test -e APP_ENV=testing api php artisan migrate:fresh --force --seed
@@ -68,6 +68,12 @@ The first command is destructive only to the isolated `vanora_test` database. Co
 - Workspace: [http://localhost:3000/app](http://localhost:3000/app)
 
 The current browser session model uses Sanctum stateful cookies, CSRF and credentialed CORS; browser tokens are not stored in localStorage. PostgreSQL and Redis are internal-only. Web dependencies and pnpm package data use named volumes to reduce Windows bind-mount I/O. Compose points pnpm at `/pnpm/store`; keep the store setting when running pnpm commands inside the web container. PHPUnit forces its test environment values so Compose local settings cannot leak into tests. Use a Docker context that can reach Docker Desktop's WSL2 engine.
+
+### Optional operational demo data
+
+Phase 03 catalogue seeders run in local/testing; fictional operational fixtures are opt-in. Set `VANORA_SEED_OPERATIONAL_DEMO=true` and `VANORA_DEMO_OWNER_EMAIL` to an existing verified development account, then run `docker compose exec api php artisan db:seed --class=PrestonOperationsSeeder`. It creates dedicated `vanora-preston-demo` and `vanora-isolation-demo` organisations, illustrative Preston depot/coverage/fleet/workforce/schedules and a missing-document requirements example. It creates no real personal documents or reusable demo passwords and only fills absent records in the reserved demo tenant. Never enable the flag in production. Sample vehicle notes mark capacities as fictional estimates; do not use them for actual operational decisions.
+
+Compliance documents use the private `compliance` filesystem. Tenant metadata viewing, upload, review, requirement configuration and download are separately permissioned. The production API rejects uploads with 503 until malware scanning is integrated; platform administration remains locked outside local/testing pending real per-session MFA and recovery.
 
 ## Complete acceptance verification
 
@@ -89,5 +95,7 @@ docker compose exec api php artisan schedule:list
 ## Documentation and phase status
 
 See [development environment](docs/architecture/development-environment.md), [identity and access](docs/architecture/identity-and-access.md), [audit and outbox](docs/architecture/audit-and-outbox.md), and [Phase 02 acceptance](docs/phases/phase-02-acceptance.md). On 2026-12-09, the backend passed 46 tests / 242 assertions, Pint and Larastan passed, and frontend TypeScript, ESLint, Vitest (2 tests), production build and both real Chrome browser tests passed. Browser acceptance covers cookies/CSRF, invitation delivery, tenant isolation, membership/ownership, platform review and password recovery.
+
+Phase 03 implementation status and verification evidence are tracked in [the Phase 03 acceptance ledger](docs/phases/phase-03-acceptance.md). The [transport operations overview](docs/architecture/transport-operations.md) links the catalogue, geographical coverage, fleet, workforce, availability and compliance boundaries. The [OpenAPI document](docs/api/openapi.yaml) lists implemented routes; unlisted future operations are not advertised as live endpoints.
 
 Full MFA enrollment, per-session challenge and recovery remain a production launch prerequisite. Platform administration is blocked outside local/testing, including accounts with old enrollment timestamps. Phase 03 is authorised once the Phase 02 handoff is complete; it does not authorise production deployment. Remote GitHub Actions has not been executed; local workflow YAML/structure validation passed.

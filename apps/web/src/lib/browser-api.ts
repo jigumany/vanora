@@ -16,10 +16,12 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
   if (method !== 'GET' && method !== 'HEAD') {
-    headers.set('Content-Type', 'application/json');
+    if (!(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
     headers.set('X-XSRF-TOKEN', await csrf());
   }
-  const response = await fetch(`${apiUrl}${path}`, { ...init, method, headers, credentials: 'include' });
+  const timeout = AbortSignal.timeout(90_000);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  const response = await fetch(`${apiUrl}${path}`, { ...init, method, headers, credentials: 'include', signal });
   if (!response.ok) {
     const error = (await response.json().catch(() => ({ message: 'The request could not be completed.' }))) as ApiError;
     throw Object.assign(new Error(error.message), { errors: error.errors });

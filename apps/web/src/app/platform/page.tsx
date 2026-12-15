@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
+import { PlatformCatalogues } from '@/components/platform-catalogues';
 
 type Resource<T> = { data: T };
 
@@ -61,5 +62,6 @@ export default function PlatformPage() {
       <label className="block text-sm">Administrative reason (required for request, reject, suspend and reactivate)<textarea value={reason} onChange={(event) => setReason(event.target.value)} maxLength={500} rows={3} className="mt-1 block w-full rounded border p-2" /></label>
       <p className="text-sm text-slate-600">Platform access is protected by the server’s verified MFA gate. This interface does not grant access or replace API authorization.</p>
     </section>}
+    {user && permissions.length > 0 && <PlatformCatalogues permissions={permissions} />}
   </main>;
 }

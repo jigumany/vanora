@@ -11,6 +11,24 @@ class AccessControlSeeder extends Seeder
     public function run(): void
     {
         $org = [
+            'organisation.services.view' => 'View organisation transport services',
+            'organisation.services.manage' => 'Configure organisation transport services',
+            'organisation.depots.view' => 'View organisation depots',
+            'organisation.depots.manage' => 'Manage organisation depots',
+            'organisation.service-areas.view' => 'View geographical service areas',
+            'organisation.service-areas.manage' => 'Manage geographical service areas',
+            'organisation.vehicles.view' => 'View organisation vehicles',
+            'organisation.vehicles.manage' => 'Manage organisation vehicles',
+            'organisation.workforce.view' => 'View workforce profiles',
+            'organisation.workforce.manage' => 'Manage workforce profiles and driver authorisations',
+            'organisation.availability.view' => 'View operating schedules and exceptions',
+            'organisation.availability.manage' => 'Manage operating schedules and exceptions',
+            'organisation.compliance.view' => 'View compliance document metadata',
+            'organisation.compliance.upload' => 'Upload compliance documents',
+            'organisation.compliance.review' => 'Review compliance documents',
+            'organisation.compliance.download' => 'Download private compliance documents',
+            'organisation.compliance.requirements.manage' => 'Configure required compliance documents',
+            'organisation.eligibility.view' => 'Check operational eligibility',
             'organisation.profile.view' => 'View organisation profile',
             'organisation.profile.update' => 'Update organisation profile',
             'organisation.members.view' => 'View organisation members',
@@ -24,6 +42,11 @@ class AccessControlSeeder extends Seeder
             'organisation.verification.submit' => 'Submit organisation for review',
         ];
         $platform = [
+            'platform.services.manage' => 'Manage transport service catalogue',
+            'platform.vehicle-types.manage' => 'Manage vehicle type catalogue',
+            'platform.equipment-types.manage' => 'Manage equipment catalogue',
+            'platform.compliance.review' => 'Review compliance documents across organisations',
+            'platform.compliance.manage' => 'Manage compliance document categories',
             'platform.organisations.view' => 'View organisations in platform administration',
             'platform.organisations.review' => 'Review organisation applications',
             'platform.organisations.approve' => 'Approve organisation applications',
@@ -37,10 +60,10 @@ class AccessControlSeeder extends Seeder
         $organisationRoles = [
             'owner' => array_keys($org),
             'administrator' => array_diff(array_keys($org), ['organisation.ownership.transfer']),
-            'dispatcher' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view'],
+            'dispatcher' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view', 'organisation.eligibility.view'],
             'driver' => ['organisation.profile.view'],
             'finance' => ['organisation.profile.view', 'organisation.settings.view'],
-            'viewer' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view'],
+            'viewer' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view'],
         ];
         foreach ($organisationRoles as $name => $permissions) {
             $role = AccessRole::query()->updateOrCreate(['key' => "organisation.$name"], ['scope' => 'organisation', 'label' => ucfirst($name)]);
@@ -48,8 +71,8 @@ class AccessControlSeeder extends Seeder
         }
         $platformRoles = [
             'super_administrator' => array_keys($platform),
-            'operations_administrator' => ['platform.organisations.view', 'platform.organisations.review', 'platform.organisations.suspend'],
-            'compliance_officer' => ['platform.organisations.view', 'platform.organisations.review', 'platform.organisations.approve', 'platform.audit.view'],
+            'operations_administrator' => ['platform.organisations.view', 'platform.organisations.review', 'platform.organisations.suspend', 'platform.services.manage', 'platform.vehicle-types.manage', 'platform.equipment-types.manage'],
+            'compliance_officer' => ['platform.organisations.view', 'platform.organisations.review', 'platform.organisations.approve', 'platform.audit.view', 'platform.compliance.review', 'platform.compliance.manage'],
             'customer_support' => ['platform.organisations.view'],
             'finance_administrator' => ['platform.organisations.view', 'platform.audit.view'],
         ];

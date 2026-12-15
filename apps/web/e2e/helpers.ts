@@ -15,12 +15,15 @@ export async function mailLink(page: Page, email: string, fragment: string) {
   let link = '';
   await expect.poll(async () => {
     const inbox = await (await page.request.get(`http://mailpit:8025/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
-    for (const message of inbox.messages ?? []) {
+    const messages = [...(inbox.messages ?? [])].sort((left, right) =>
+      new Date(right.Created ?? right.CreatedAt ?? 0).getTime() - new Date(left.Created ?? left.CreatedAt ?? 0).getTime(),
+    );
+    for (const message of messages) {
       const mail = await (await page.request.get(`http://mailpit:8025/api/v1/message/${message.ID}`)).json();
       const html = `${mail.Text ?? ''} ${mail.HTML ?? ''}`.replaceAll('&amp;', '&');
       const links = html.match(/http:\/\/localhost:(?:3000|8000)\/[^\s<>"\)]+/g) ?? [];
-      link = links.find((candidate) => candidate.includes(fragment)) ?? '';
-      if (link) return true;
+      const match = links.find((candidate) => candidate.includes(fragment));
+      if (match) { link = match; return true; }
     }
     return false;
   }, { timeout: 120_000 }).toBe(true);
@@ -48,7 +51,7 @@ export async function createOrganisation(page: Page, name: string, slug: string)
   await page.getByRole('button', { name: 'Create organisation', exact: true }).click();
   await expect(page.getByLabel('Selected organisation').getByRole('option', { name, exact: true })).toHaveCount(1);
   await page.getByLabel('Selected organisation').selectOption({ label: name });
-  await expect(page.getByLabel('Name', { exact: true })).toHaveValue(name);
+  await expect(page.locator('form').filter({ hasText: 'Organisation profile' }).getByLabel('Name', { exact: true })).toHaveValue(name);
   return page.getByLabel('Selected organisation').inputValue();
 }
 

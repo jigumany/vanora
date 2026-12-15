@@ -38,6 +38,13 @@ return [
             'report' => false,
         ],
 
+        'compliance' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/compliance'),
+            'serve' => false,
+            'throw' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

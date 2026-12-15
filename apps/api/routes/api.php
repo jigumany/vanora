@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Redis;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
+    require __DIR__.'/operations.php';
     Route::get('/health', fn () => response()->json(['status' => 'ok']))->name('health');
     Route::get('/ready', function () {
         try {

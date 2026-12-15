@@ -22,7 +22,7 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
       organisationA = await createOrganisation(page, `Transport A ${run}`, `transport-a-${run}`);
       await createOrganisation(page, `Transport Extra ${run}`, `transport-extra-${run}`);
       await page.getByLabel('Selected organisation').selectOption(organisationA);
-      await expect(page.getByLabel('Name', { exact: true })).toHaveValue(`Transport A ${run}`);
+      await expect(page.locator('form').filter({ hasText: 'Organisation profile' }).getByLabel('Name', { exact: true })).toHaveValue(`Transport A ${run}`);
     });
     await test.step('deliver an invitation and preserve its fragment through recipient registration and login', async () => {
       await page.locator('input[name="email"]').fill(memberEmail);

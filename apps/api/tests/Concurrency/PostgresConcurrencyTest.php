@@ -13,8 +13,8 @@ use Illuminate\Support\Str;
 
 function concurrencyWorker(array $args, array $environment = [])
 {
-    return Process::path(base_path())->env(['DB_DATABASE' => 'vanora_test', 'APP_ENV' => 'testing', 'REDIS_PREFIX' => 'vanora_backend_test_', 'HORIZON_PREFIX' => 'vanora_backend_test_horizon:', ...$environment])
-        ->timeout(30)->start(['php', 'tests/Support/concurrency-worker.php', ...$args]);
+    return Process::path(base_path())->env(['DB_DATABASE' => 'vanora_test', 'DB_SEARCH_PATH' => 'public', 'APP_ENV' => 'testing', 'REDIS_PREFIX' => 'vanora_backend_test_', 'HORIZON_PREFIX' => 'vanora_backend_test_horizon:', ...$environment])
+        ->timeout(30)->start(['php', 'tests/Support/concurrency-worker.php', 'public', ...$args]);
 }
 
 function waitForChildren(array $processes): array
@@ -79,6 +79,7 @@ it('accepts a single invitation once under concurrent independent PostgreSQL pro
 });
 
 it('claims an outbox event only once when independent relay processes run concurrently', function (): void {
+    expect(DB::transactionLevel())->toBe(0);
     $eventId = (string) Str::ulid();
     DB::table('outbox_events')->insert([
         'id' => $eventId, 'event_type' => 'organisation.created.v1', 'aggregate_type' => 'organisation', 'aggregate_id' => 'test',
@@ -88,5 +89,5 @@ it('claims an outbox event only once when independent relay processes run concur
 
     $results = waitForChildren([concurrencyWorker(['relay']), concurrencyWorker(['relay'])]);
     expect(collect($results)->every(fn ($result) => $result->successful()))->toBeTrue()
-        ->and((int) DB::table('outbox_events')->where('id', $eventId)->value('attempts'))->toBe(1);
+        ->and((int) DB::table('outbox_events')->where('id', $eventId)->value('attempts'))->toBe(1, collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"));
 });

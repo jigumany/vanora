@@ -46,6 +46,8 @@ try {
     Invoke-Compose up --detach --force-recreate api nginx horizon scheduler web
     Invoke-Compose exec --no-TTY api php artisan migrate --force --seed
     Invoke-Compose exec --no-TTY api php tests/Support/seed-browser.php
+    # Clear only the isolated E2E scheduler mutexes left by interrupted prior runs.
+    Invoke-Compose exec --no-TTY scheduler php artisan schedule:clear-cache
 
     if ($UseInstalledChrome) {
         $chrome = Join-Path $env:ProgramFiles 'Google/Chrome/Application/chrome.exe'

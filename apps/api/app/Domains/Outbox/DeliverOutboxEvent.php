@@ -2,6 +2,7 @@
 
 namespace App\Domains\Outbox;
 
+use App\Mail\ComplianceExpiryReminderMail;
 use App\Mail\OrganisationInvitationMail;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -35,13 +36,21 @@ final class DeliverOutboxEvent
                         Mail::to($invitation->email)->send(new OrganisationInvitationMail($invitation->name, $url, config('vanora.invitation_expires_hours', 72)));
                     }
                 }
+            } elseif ($event->event_type === 'compliance.document.expiry-reminder.v1') {
+                $organisation = DB::table('organisations')->join('users', 'users.id', '=', 'organisations.created_by')
+                    ->where('organisations.id', $event->organisation_id)->first(['organisations.name', 'organisations.contact_email', 'users.email as owner_email']);
+                if ($organisation) {
+                    Mail::to($organisation->contact_email ?: $organisation->owner_email)->send(new ComplianceExpiryReminderMail($organisation->name, $payload['expires_on'], $payload['reminder_type']));
+                }
             } else {
                 throw new \UnexpectedValueException('Unsupported outbox event type.');
             }
 
-            $completedPayload = $event->event_type === 'organisation.invitation.created.v1'
-                ? ['invitation_id' => $payload['invitation_id']]
-                : ['organisation_id' => $payload['organisation_id']];
+            $completedPayload = match ($event->event_type) {
+                'organisation.invitation.created.v1' => ['invitation_id' => $payload['invitation_id']],
+                'compliance.document.expiry-reminder.v1' => ['document_id' => $payload['document_id'], 'reminder_type' => $payload['reminder_type']],
+                default => ['organisation_id' => $payload['organisation_id']],
+            };
 
             DB::table('outbox_events')->where('id', $eventId)->where('attempts', $attempt)->update([
                 'status' => 'processed', 'processed_at' => now(), 'locked_at' => null,

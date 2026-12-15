@@ -39,6 +39,9 @@ services:
       MAIL_PORT: 1025
       MAIL_FROM_ADDRESS: hello@vanora.local
       MAIL_FROM_NAME: Vanora
+      COMPLIANCE_REMINDER_DAYS: ${COMPLIANCE_REMINDER_DAYS:-30,7,1}
+      VANORA_SEED_OPERATIONAL_DEMO: ${VANORA_SEED_OPERATIONAL_DEMO:-false}
+      VANORA_DEMO_OWNER_EMAIL: ${VANORA_DEMO_OWNER_EMAIL:-}
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
