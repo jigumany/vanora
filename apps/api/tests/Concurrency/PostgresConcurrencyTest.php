@@ -1,9 +1,15 @@
 <?php
 
 use App\Domains\Organisations\Actions\InviteOrganisationMember;
+use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Quotations\Actions\CreateQuotationDraft;
+use App\Domains\Quotations\Actions\IssueQuotationRevision;
+use App\Domains\Quotations\QuoteRequestFingerprint;
 use App\Models\AccessRole;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
+use App\Models\QuoteRequest;
+use App\Models\TransportService;
 use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Support\Facades\Crypt;
@@ -90,4 +96,37 @@ it('claims an outbox event only once when independent relay processes run concur
     $results = waitForChildren([concurrencyWorker(['relay']), concurrencyWorker(['relay'])]);
     expect(collect($results)->every(fn ($result) => $result->successful()))->toBeTrue()
         ->and((int) DB::table('outbox_events')->where('id', $eventId)->value('attempts'))->toBe(1, collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"));
+});
+
+it('accepts the same issued quotation idempotently across independent PostgreSQL processes', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $owner = User::factory()->create(['email_verified_at' => now()]);
+    $organisation = app(RegisterOrganisation::class)->handle($owner, ['name' => 'Concurrent Quotes', 'slug' => 'concurrent-quotes', 'type' => 'transport_company'], null);
+    $organisation->forceFill(['status' => 'active', 'verification_status' => 'approved'])->save();
+    $service = TransportService::factory()->create();
+    $request = QuoteRequest::query()->create(['provider_organisation_id' => $organisation->getKey(), 'contact_name' => 'Customer',
+        'contact_email' => 'concurrent-customer@example.test', 'channel' => 'direct', 'transport_service_id' => $service->getKey(),
+        'journey' => [], 'collection_access' => [], 'delivery_access' => [], 'status' => 'submitted',
+        'inventory_confirmed' => true, 'contact_verified_at' => now()]);
+    $quotation = app(CreateQuotationDraft::class)->handle($request, $owner);
+    $pricing = ['currency' => 'GBP', 'subtotal_minor' => 4200, 'discount_minor' => 0, 'tax_minor' => 0, 'total_minor' => 4200,
+        'rate_card_version_id' => null, 'manual_review_reasons' => [], 'lines' => [[
+            'code' => 'base', 'description' => 'Transport', 'quantity' => '1', 'unit' => 'job', 'unit_rate_minor' => 4200,
+            'net_minor' => 4200, 'discount_minor' => 0, 'tax_minor' => 0, 'total_minor' => 4200,
+        ]]];
+    $snapshot = ['inventory_confirmed' => true, 'request_fingerprint' => app(QuoteRequestFingerprint::class)->make($request), 'manual_review_reasons' => []];
+    $draft = $quotation->revisions()->firstOrFail();
+    $draftSnapshot = $draft->snapshot;
+    $draftSnapshot['calculation'] = ['pricing' => $pricing, 'snapshot' => $snapshot];
+    $draft->forceFill(['snapshot' => $draftSnapshot])->save();
+    app(IssueQuotationRevision::class)->handle($quotation, $owner, 'fixed', $snapshot, $pricing, now()->addDays(3));
+
+    $results = waitForChildren([
+        concurrencyWorker(['quotation-accept', (string) $quotation->getKey(), '1']),
+        concurrencyWorker(['quotation-accept', (string) $quotation->getKey(), '1']),
+    ]);
+
+    expect(collect($results)->every(fn ($result) => $result->successful()))->toBeTrue(collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
+        ->and(DB::table('quotation_acceptances')->where('quotation_id', $quotation->getKey())->count())->toBe(1)
+        ->and(DB::table('outbox_events')->where('event_type', 'QuotationAccepted.v1')->where('aggregate_id', $quotation->public_id)->count())->toBe(1);
 });

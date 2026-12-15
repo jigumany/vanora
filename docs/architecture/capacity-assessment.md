@@ -1,0 +1,9 @@
+# Inventory capacity and labour assessment
+
+Phase 04 capacity calculations use integer millimetres and grams from the request item snapshot and actual Phase 03 vehicle capacity. Item volume includes quantity. Overflow is rejected before totals are returned.
+
+`AssessVehicleCapacity` checks verified vehicle dimensions and payload, individual item orientations, vehicle door clearance, service vehicle-type eligibility and required equipment. The configurable `CAPACITY_CONSERVATIVE_PACKING_PERCENT` defaults to 70 percent and is a conservative space estimate, not a three-dimensional packing proof. Missing measurements, unverified capacity, restricted goods, handling uncertainty or unconfirmed door clearance require manual assessment. Catalogue estimates remain labelled in the response; they can support an indicative quote when all dimensions and weights are present and fit checks pass, but are never represented as customer-confirmed measurements. The engine never marks an unverified capacity as suitable.
+
+`RecommendVehicles` considers only active registered vehicles explicitly scoped to the provider organisation. It does not allocate a vehicle, driver, or reservation. Physical suitability does not imply schedule availability; the response states that availability was not checked. Phase 03 operational eligibility and availability remain the separate schedule and compliance checks.
+
+`AssessLabour` returns total recommended crew including one driver and the additional loading assistant count, so pricing can charge assistants without charging the driver twice. Item crew minima, stairs, lift suitability, and difficult access can require review. Stair additions and optional heavy-item review limits are provider configuration. There is no universal safe lifting threshold and the result is not a manual-handling safety certification.

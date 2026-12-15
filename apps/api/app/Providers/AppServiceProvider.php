@@ -2,7 +2,13 @@
 
 namespace App\Providers;
 
+use App\Domains\Routing\ConfiguredFixtureRoutingProvider;
+use App\Domains\Routing\MapboxRoutingProvider;
+use App\Domains\Routing\RoutingProvider;
+use App\Domains\Routing\UnconfiguredRoutingProvider;
+use App\Models\QuoteRequest;
 use App\Models\User;
+use App\Policies\QuoteRequestPolicy;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Support\Facades\Gate;
@@ -17,6 +23,13 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(RoutingProvider::class, fn (): RoutingProvider => match (config('routing.provider')) {
+            'mapbox' => new MapboxRoutingProvider,
+            'fixture' => app()->environment('production')
+                ? new UnconfiguredRoutingProvider
+                : new ConfiguredFixtureRoutingProvider(is_array(config('routing.fixtures')) ? config('routing.fixtures') : []),
+            default => new UnconfiguredRoutingProvider,
+        });
         // Authentication is exposed only through the versioned, guarded API.
         Fortify::ignoreRoutes();
     }
@@ -27,6 +40,9 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         Gate::define('platform.access.manage', fn (User $user): bool => $user->platformRoles()->where('key', 'platform.super_administrator')->exists());
+        Gate::define('viewInventory', fn (User $user): bool => $user->platformRoles()->whereHas('permissions', fn ($q) => $q->where('key', 'platform.inventory.view'))->exists());
+        Gate::define('manageInventory', fn (User $user): bool => $user->platformRoles()->whereHas('permissions', fn ($q) => $q->where('key', 'platform.inventory.manage'))->exists());
+        Gate::policy(QuoteRequest::class, QuoteRequestPolicy::class);
         Gate::define('platform.audit.view', fn (User $user): bool => $user->platformRoles()
             ->whereHas('permissions', fn ($query) => $query->where('key', 'platform.audit.view'))->exists());
         ResetPassword::createUrlUsing(fn ($user, string $token): string => rtrim((string) config('app.frontend_url'), '/')

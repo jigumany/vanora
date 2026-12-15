@@ -98,4 +98,6 @@ See [development environment](docs/architecture/development-environment.md), [id
 
 Phase 03 implementation status and verification evidence are tracked in [the Phase 03 acceptance ledger](docs/phases/phase-03-acceptance.md). The [transport operations overview](docs/architecture/transport-operations.md) links the catalogue, geographical coverage, fleet, workforce, availability and compliance boundaries. The [OpenAPI document](docs/api/openapi.yaml) lists implemented routes; unlisted future operations are not advertised as live endpoints.
 
+Phase 04 inventory, capacity, routing, pricing and quotation workflows are complete and tracked in [the Phase 04 acceptance ledger](docs/phases/phase-04-acceptance.md). Provider rate cards and issued quotation revisions are versioned; customer acceptance does not create a booking or payment. Local isolated acceptance passed; live routing credentials and production MFA/recovery remain production launch prerequisites.
+
 Full MFA enrollment, per-session challenge and recovery remain a production launch prerequisite. Platform administration is blocked outside local/testing, including accounts with old enrollment timestamps. Phase 03 is authorised once the Phase 02 handoff is complete; it does not authorise production deployment. Remote GitHub Actions has not been executed; local workflow YAML/structure validation passed.

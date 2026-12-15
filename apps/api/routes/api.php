@@ -12,6 +12,9 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function (): void {
     require __DIR__.'/operations.php';
+    require __DIR__.'/inventory.php';
+    require __DIR__.'/pricing.php';
+    require __DIR__.'/quotations.php';
     Route::get('/health', fn () => response()->json(['status' => 'ok']))->name('health');
     Route::get('/ready', function () {
         try {

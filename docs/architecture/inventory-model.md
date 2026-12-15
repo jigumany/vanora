@@ -1,0 +1,7 @@
+# Phase 04 inventory model
+
+The platform catalogue is global. Categories, catalogue items and optional variants have stable codes and active flags; their measurements, weight and handling defaults are explicitly illustrative. An inactive or prohibited item is excluded from new customer selection. A request item can point at a catalogue row, but its copied name, code, dimensions, weight, measurement source, handling, fragility, stackability, equipment and review state are authoritative for that request. Changing or deactivating the catalogue never rewrites existing requests or quotations.
+
+Dimensions are stored in millimetres, weight in grams, journey distance in metres and duration in seconds. Customer and provider inputs are bounded integers. Unknown values remain `null`, not zero. `catalogue_estimate`, `customer_reported` and `operator_measured` remain distinct provenance values; no Phase 06 AI measurement is created. Inventory confirmation applies to the whole request and any subsequent item mutation clears it.
+
+`InventoryTotals` uses checked integer multiplication and addition for item counts, volume and payload. Volume includes quantity; payload uses unit weight times quantity. Completeness indicators distinguish a known zero total from an incomplete estimate. Required vehicle equipment is separate from handling labels. Restricted goods flag provider review and prohibited goods are rejected by catalogue and request workflows.

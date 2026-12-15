@@ -20,9 +20,14 @@ class DatabaseSeeder extends Seeder
 
         $this->call(AccessControlSeeder::class);
         $this->call(OperationalCatalogueSeeder::class);
+        $this->call(InventoryCatalogueSeeder::class);
+        $this->call(InventoryAccessSeeder::class);
+        $this->call(Phase04PermissionsSeeder::class);
+        $this->call(PricingPermissionSeeder::class);
         $this->call(ComplianceDocumentTypeSeeder::class);
         if (config('vanora.seed_operational_demo')) {
             $this->call(PrestonOperationsSeeder::class);
+            $this->call(PrestonQuotationSeeder::class);
         }
     }
 }

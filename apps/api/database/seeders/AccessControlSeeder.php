@@ -29,6 +29,8 @@ class AccessControlSeeder extends Seeder
             'organisation.compliance.download' => 'Download private compliance documents',
             'organisation.compliance.requirements.manage' => 'Configure required compliance documents',
             'organisation.eligibility.view' => 'Check operational eligibility',
+            'organisation.quote-requests.view' => 'View quote requests received by the organisation',
+            'organisation.quote-requests.manage' => 'Manage quote request inventories',
             'organisation.profile.view' => 'View organisation profile',
             'organisation.profile.update' => 'Update organisation profile',
             'organisation.members.view' => 'View organisation members',
@@ -60,10 +62,10 @@ class AccessControlSeeder extends Seeder
         $organisationRoles = [
             'owner' => array_keys($org),
             'administrator' => array_diff(array_keys($org), ['organisation.ownership.transfer']),
-            'dispatcher' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view', 'organisation.eligibility.view'],
+            'dispatcher' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.quote-requests.view', 'organisation.quote-requests.manage', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view', 'organisation.eligibility.view'],
             'driver' => ['organisation.profile.view'],
             'finance' => ['organisation.profile.view', 'organisation.settings.view'],
-            'viewer' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view'],
+            'viewer' => ['organisation.profile.view', 'organisation.members.view', 'organisation.settings.view', 'organisation.services.view', 'organisation.depots.view', 'organisation.service-areas.view', 'organisation.vehicles.view', 'organisation.quote-requests.view', 'organisation.workforce.view', 'organisation.availability.view', 'organisation.compliance.view'],
         ];
         foreach ($organisationRoles as $name => $permissions) {
             $role = AccessRole::query()->updateOrCreate(['key' => "organisation.$name"], ['scope' => 'organisation', 'label' => ucfirst($name)]);

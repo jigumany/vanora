@@ -60,6 +60,18 @@ class Organisation extends Model
         return $this->hasMany(OrganisationInvitation::class);
     }
 
+    /** @return HasMany<OrganisationService, $this> */
+    public function services(): HasMany
+    {
+        return $this->hasMany(OrganisationService::class);
+    }
+
+    /** @return HasMany<RateCard, $this> */
+    public function rateCards(): HasMany
+    {
+        return $this->hasMany(RateCard::class);
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');

@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
 import { OperationsWorkspace } from '@/components/operations-workspace';
+import { ProviderPhase04 } from '@/components/phase04-workspace';
 
 type Resource<T> = { data: T };
 type Member = { id: string; status: string; role: string; permissions: string[]; user: { id: string; first_name: string; last_name: string; email: string } };
@@ -131,6 +132,7 @@ export function OrganisationWorkspace({ user, organisations, onChanged }: { user
         {invitations.length > 0 && <div><h3 className="font-semibold">Invitations</h3><ul>{invitations.map((invite) => <li key={invite.id} className="flex flex-wrap justify-between gap-2 py-2 text-sm"><span>{invite.email} · {invite.role} · {invite.accepted_at ? 'accepted' : invite.revoked_at ? 'revoked' : 'pending'}</span>{!invite.accepted_at && !invite.revoked_at && permits('organisation.members.invite') && <span className="flex gap-2"><button onClick={() => void action(`/organisations/${selectedId}/invitations/${invite.id}/resend`)} className="underline">Resend</button><button onClick={() => void action(`/organisations/${selectedId}/invitations/${invite.id}`, 'DELETE')} className="underline">Revoke</button></span>}</li>)}</ul></div>}
       </section>}
       <OperationsWorkspace key={selectedId} organisationId={selectedId} permissions={activeOrganisation.my_permissions ?? []} members={members} />
+      <ProviderPhase04 key={`phase04-${selectedId}`} organisation={activeOrganisation} permissions={activeOrganisation.my_permissions ?? []} />
     </>}
   </div>;
 }

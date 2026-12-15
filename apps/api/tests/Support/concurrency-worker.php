@@ -4,8 +4,10 @@ use App\Domains\AccessControl\TenantContext;
 use App\Domains\Depots\Actions\SaveDepot;
 use App\Domains\Organisations\Actions\AcceptOrganisationInvitation;
 use App\Domains\Organisations\Actions\ManageMembership;
+use App\Domains\Quotations\Actions\AcceptQuotationRevision;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
+use App\Models\Quotation;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
@@ -40,6 +42,10 @@ try {
         $app->make(SaveDepot::class)->handle(new TenantContext($organisation, $actor, $membership), ['is_primary' => true], $argv[5], null);
     } elseif ($operation === 'relay') {
         $app->make(Kernel::class)->call('vanora:outbox-relay', ['--limit' => 200]);
+    } elseif ($operation === 'quotation-accept') {
+        $quotation = Quotation::query()->findOrFail((int) $argv[3]);
+        $app->make(AcceptQuotationRevision::class)
+            ->handle($quotation, (int) $argv[4], null, true);
     }
 
     fwrite(STDOUT, "success\n");

@@ -30,6 +30,24 @@ export async function mailLink(page: Page, email: string, fragment: string) {
   return link;
 }
 
+export async function mailVerificationCode(page: Page, email: string) {
+  let code = '';
+  await expect.poll(async () => {
+    const inbox = await (await page.request.get(`http://mailpit:8025/api/v1/search?query=${encodeURIComponent(`to:${email}`)}`)).json();
+    const messages = [...(inbox.messages ?? [])].sort((left, right) =>
+      new Date(right.Created ?? right.CreatedAt ?? 0).getTime() - new Date(left.Created ?? left.CreatedAt ?? 0).getTime(),
+    );
+    for (const message of messages) {
+      const mail = await (await page.request.get(`http://mailpit:8025/api/v1/message/${message.ID}`)).json();
+      const body = `${mail.Text ?? ''} ${mail.HTML ?? ''}`;
+      const match = body.match(/\b\d{6}\b/);
+      if (match) { code = match[0]; return true; }
+    }
+    return false;
+  }, { timeout: 120_000 }).toBe(true);
+  return code;
+}
+
 export async function register(page: Page, email: string, firstName: string) {
   await page.bringToFront();
   await page.goto('/register');

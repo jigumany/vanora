@@ -26,3 +26,24 @@
 | `organisation.eligibility.view` | yes | yes | yes | no | no | no |
 
 Platform compliance officers have `platform.compliance.review`, including MFA guarded private-document review/download routes. Platform permission keys also include `platform.services.manage`, `platform.vehicle-types.manage`, `platform.equipment-types.manage`, `platform.organisations.view`, `platform.organisations.review`, `platform.organisations.approve`, `platform.organisations.suspend` and `platform.audit.view`. Platform roles are super administrator, operations administrator, compliance officer, customer support and finance administrator. Assignments are separate from organisation membership. Role seeding is idempotent, and effective permissions are queried from persisted assignments so updates apply immediately. Production platform access fails closed outside local/testing until per-session MFA and recovery exist; an enrollment timestamp alone is insufficient.
+
+## Phase 04 permissions
+
+| Permission | Purpose |
+| --- | --- |
+| `platform.inventory.view` | Read the global catalogue in the platform workspace |
+| `platform.inventory.manage` | Create, update and deactivate catalogue categories, items and variants; requires the existing platform MFA gate |
+| `organisation.quote-requests.view` | Read quote requests scoped to the active provider organisation |
+| `organisation.quote-requests.manage` | Create assisted requests and add, edit, remove or confirm request inventory |
+| `organisation.pricing.view` | Read provider-owned rate cards and version history |
+| `organisation.pricing.manage` | Create/edit draft rates and preview rates |
+| `organisation.pricing.publish` | Publish and retire immutable rate versions |
+| `organisation.quotations.view` | Read tenant quotations and customer-safe request details |
+| `organisation.quotations.create` | Create a quotation draft from a tenant-owned request |
+| `organisation.quotations.calculate` | Calculate a draft and record a reasoned manual route |
+| `organisation.quotations.override` | Apply price adjustments, manual price and review resolution with audit reasons |
+| `organisation.quotations.issue` | Issue an immutable, valid quotation revision |
+| `organisation.quotations.revise` | Supersede an issued revision with a new draft |
+| `organisation.quotations.withdraw` | Withdraw a current issued quotation |
+
+Customers use their own verified identity or a request-specific email-verified guest credential. Guest credentials do not grant provider permissions. These capabilities do not include booking, dispatch, reservation or payment rights.

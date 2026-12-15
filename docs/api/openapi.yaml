@@ -2,10 +2,267 @@ openapi: 3.1.0
 info:
   title: Vanora API
   version: 1.0.0
-  description: Versioned Vanora identity, tenancy and transport operations API. Phase 03 endpoints require a first-party session; tenant operations are membership-scoped and platform administration is MFA-guarded.
+  description: Versioned Vanora API. Provider endpoints require a first-party session and active tenant membership; platform catalogue administration is MFA-guarded. Guest quotation endpoints use an expiring, email-verified bearer credential and never create a booking or payment.
 servers:
   - url: http://localhost:8000/api/v1
 paths:
+  /catalogues/inventory:
+    get:
+      summary: List active global inventory categories, items and variants with illustrative estimates
+      responses: {'200': {description: Active catalogue}}
+  /quote-providers/{provider}:
+    get:
+      summary: Look up an active quote provider and their enabled services by public ID
+      responses: {'200': {description: Public provider name and enabled service public IDs}, '404': {description: Provider not found}}
+  /quote-providers:
+    get:
+      summary: Search active providers with an enabled transport service
+      parameters: [{name: search, in: query, required: true, schema: {type: string, minLength: 2, maxLength: 100}}]
+      responses: {'200': {description: At most 20 public provider results}, '422': {description: Invalid search}, '429': {description: Throttled}}
+  /platform/inventory:
+    get:
+      summary: List the platform inventory catalogue
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Catalogue; requires platform inventory view and MFA}}
+  /platform/inventory/categories:
+    post:
+      summary: Create a global inventory category
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Category created}, '403': {description: Permission or MFA required}, '422': {description: Invalid or duplicate category code}}
+  /platform/inventory/categories/{category}:
+    patch:
+      summary: Rename, reorder or deactivate a global inventory category
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Category updated}, '403': {description: Permission or MFA required}, '404': {description: Category not found}}
+  /platform/inventory/items:
+    post:
+      summary: Create a global inventory item
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Created item}, '403': {description: Permission or MFA required}}
+  /platform/inventory/items/{item}:
+    patch:
+      summary: Update or deactivate a catalogue item while preserving historical snapshots
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Item updated}, '403': {description: Permission or MFA required}, '404': {description: Item not found}}
+  /platform/inventory/items/{item}/variants:
+    post:
+      summary: Add a configurable variant to a catalogue item
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Variant created}, '403': {description: Permission or MFA required}, '422': {description: Invalid or duplicate variant code}}
+  /platform/inventory/variants/{variant}:
+    patch:
+      summary: Update or deactivate a catalogue variant
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Variant updated}, '403': {description: Permission or MFA required}, '404': {description: Variant not found}}
+  /quote-requests:
+    post:
+      summary: Create a guest or authenticated customer's quotation request
+      description: Guest access is delivered once and verified by an emailed code. The raw credential is never placed in a URL.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [provider_organisation_id, contact_name, contact_email, transport_service_id, journey, collection_access, delivery_access, items]}}}}
+      responses: {'201': {description: Request and one-time access credential}, '422': {description: Invalid request}, '429': {description: Throttled}}
+  /guest/quote-request/verify:
+    post:
+      summary: Verify a guest request email code
+      responses: {'200': {description: Verified}, '404': {description: Invalid, expired or unknown request}, '422': {description: Invalid code}}
+  /guest/quote-request/resend-verification:
+    post:
+      summary: Rotate and resend a guest request verification code without disclosing request existence
+      description: Requires the private request credential in the request body. Throttled and non-enumerating; the credential never appears in a URL.
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [request_id, credential]}}}}
+      responses: {'200': {description: Generic confirmation whether or not a matching unverified request exists}, '422': {description: Invalid request shape}, '429': {description: Throttled}}
+  /guest/quote-requests/{request}:
+    get:
+      summary: Read an email-verified guest request and its current inventory
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Own request with public IDs only}, '404': {description: Invalid, expired or unverified credential}}
+  /guest/quote-requests/{request}/quotations:
+    get:
+      summary: List quotations for an email-verified guest request
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Customer-safe quotation details; private rate-card data is excluded}}
+  /guest/quote-requests/{request}/quotations/{quotation}:
+    get:
+      summary: Read one quotation belonging to the verified guest request
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Customer-safe quotation}, '404': {description: Request or quotation not found}}
+  /guest/quote-requests/{request}/quotations/{quotation}/accept:
+    post:
+      summary: Accept the current eligible fixed or manual quotation revision
+      description: Acceptance is idempotent and records agreement only. It does not book, reserve a vehicle or take payment.
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Accepted quotation}, '404': {description: Credential or quotation not found}, '422': {description: Expired, estimated or superseded revision}}
+  /guest/quote-requests/{request}/quotations/{quotation}/reject:
+    post:
+      summary: Decline the current quotation revision from the verified guest request
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Quotation declined}, '404': {description: Request or quotation not found}, '422': {description: Invalid revision}}
+  /guest/quote-requests/{request}/claim:
+    post:
+      summary: Link an email-verified guest request to the signed-in customer account with the matching verified email
+      security: [{cookieSession: []}, {guestQuoteCredential: []}]
+      responses: {'200': {description: Account linked}, '401': {description: Sign in required}, '404': {description: Request not found}, '422': {description: Account email does not match}}
+  /guest/quote-requests/{request}/items:
+    post:
+      summary: Add an item to an email-verified guest request before confirming inventory
+      security: [{guestQuoteCredential: []}]
+      responses: {'201': {description: Added immutable item snapshot}, '404': {description: Request not found}, '422': {description: Invalid item}}
+  /guest/quote-requests/{request}/items/{item}:
+    patch:
+      summary: Update a guest-owned request item and clear inventory confirmation
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Updated item}, '404': {description: Request or item not found}, '422': {description: Invalid or prohibited item}}
+    delete:
+      summary: Remove a guest-owned request item and clear inventory confirmation
+      security: [{guestQuoteCredential: []}]
+      responses: {'204': {description: Removed}, '404': {description: Request or item not found}}
+  /guest/quote-requests/{request}/confirm-inventory:
+    post:
+      summary: Confirm the current guest request inventory
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Confirmed request}, '422': {description: Request has no items}}
+  /organisations/{organisation}/quote-requests:
+    get:
+      summary: List quote requests received by the active tenant
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated tenant-scoped requests}}
+    post:
+      summary: Create a provider-assisted request with customer email verification
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Safe request response; guest credential sent only to customer email}, '403': {description: Quote request manage permission required}}
+  /organisations/{organisation}/quote-requests/{quote}:
+    get:
+      summary: Read a request and its inventory in the active provider tenant
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Tenant-scoped request}, '404': {description: Request not found}}
+  /organisations/{organisation}/quote-requests/{quote}/items:
+    post:
+      summary: Add a snapshot item to a provider-owned request
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Added item}, '403': {description: Quote request manage permission required}}
+  /organisations/{organisation}/quote-requests/{quote}/items/{item}:
+    patch:
+      summary: Update an item in a tenant-owned request and clear inventory confirmation
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Updated item}, '404': {description: Request or item not found}}
+    delete:
+      summary: Remove an item from a tenant-owned request and clear inventory confirmation
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Removed}, '404': {description: Request or item not found}}
+  /organisations/{organisation}/quote-requests/{quote}/confirm-inventory:
+    post:
+      summary: Confirm the current request inventory snapshot
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Confirmed request}, '422': {description: Request has no items}}
+  /organisations/{organisation}/rate-cards:
+    get:
+      summary: List tenant rate cards and versions
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Tenant-owned cards; private commercial terms require pricing view}}
+    post:
+      summary: Create a draft tenant rate card
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Draft version}, '403': {description: Pricing manage permission required}}
+  /organisations/{organisation}/rate-card-options:
+    get:
+      summary: List the tenant's enabled services and active vehicle types for rate-card applicability
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Public IDs and display names}, '403': {description: Pricing manage permission required}}
+  /organisations/{organisation}/rate-cards/{rateCard}:
+    put:
+      summary: Edit an existing draft version or create a new draft after publication
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Draft version}, '403': {description: Pricing manage permission required}, '404': {description: Card not found}}
+  /organisations/{organisation}/rate-cards/{rateCard}/versions/{version}/publish:
+    post:
+      summary: Publish an immutable version with non-overlapping applicability
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Published version}, '422': {description: Applicability conflict}, '403': {description: Pricing publish permission required}}
+  /organisations/{organisation}/rate-cards/{rateCard}/versions/{version}/retire:
+    post:
+      summary: Retire a published rate version without changing historical quotations
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Retired version}, '403': {description: Pricing publish permission required}, '422': {description: Version is not published}}
+  /organisations/{organisation}/rate-cards/{rateCard}/versions/{version}/preview:
+    post:
+      summary: Preview a stored draft or published rate version using server-side values
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Itemized example preview}, '403': {description: Pricing manage permission required}, '404': {description: Rate card not found}}
+  /organisations/{organisation}/quotations:
+    get:
+      summary: List provider quotations scoped to the active organisation
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated tenant quotation list}}
+  /organisations/{organisation}/quote-requests/{quoteRequest}/quotations:
+    post:
+      summary: Create a tenant-scoped quotation draft from the request snapshot
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Draft created}, '403': {description: Quotation create permission required}, '404': {description: Request not found}}
+  /organisations/{organisation}/quotations/{quotation}:
+    get:
+      summary: Read a provider quotation and revisions in the active tenant
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Provider quotation details}, '404': {description: Quotation not found}}
+  /organisations/{organisation}/quotations/{quotation}/calculate:
+    post:
+      summary: Calculate a draft from server-side inventory, route, capacity and published rate data
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Deterministic calculation and review reasons}, '422': {description: Incomplete inputs}}
+  /organisations/{organisation}/quotations/{quotation}/pricing-adjustments:
+    post:
+      summary: Apply a reasoned manual charge or discount and recalculate through the same pricing engine
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Reconciled calculation}, '403': {description: Override permission required}, '422': {description: Invalid or unaffordable adjustment}}
+  /organisations/{organisation}/quotations/{quotation}/manual-price:
+    post:
+      summary: Record an auditable manual net price and tax after confirmed inventory and server-side assessment
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Reconciled manual quotation price}, '403': {description: Override permission required}, '422': {description: Assessment or inventory is incomplete}}
+  /organisations/{organisation}/quotations/{quotation}/resolve-review:
+    post:
+      summary: Record completion of manual assessment and clear the draft's review flags
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Review resolution recorded}, '403': {description: Override permission required}}
+  /organisations/{organisation}/quotations/{quotation}/issue:
+    post:
+      summary: Issue a fixed, estimated or manual immutable quotation revision
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Issued revision}, '422': {description: Draft is not issue-ready}}
+  /organisations/{organisation}/quotations/{quotation}/revise:
+    post:
+      summary: Create a new draft revision from an issued or expired quotation
+      security: [{cookieSession: []}]
+      responses: {'200': {description: New draft revision}, '422': {description: Invalid lifecycle transition}}
+  /organisations/{organisation}/quotations/{quotation}/withdraw:
+    post:
+      summary: Withdraw a current issued quotation with an audit reason
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Withdrawn quotation}, '422': {description: Invalid lifecycle transition}}
+  /quote-requests/{request}/quotations:
+    get:
+      summary: List quotations for the signed-in customer who owns the request
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Customer-safe quotation details}, '404': {description: Request not found}}
+  /quotations/{quotation}:
+    get:
+      summary: Read a quotation owned by the signed-in customer
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Customer-safe quotation details}, '404': {description: Quotation not found}}
+  /quotations/{quotation}/accept:
+    post:
+      summary: Accept an eligible fixed or manual quotation revision
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Agreement recorded; no booking or payment}, '422': {description: Invalid, expired or superseded revision}}
+  /quotations/{quotation}/reject:
+    post:
+      summary: Reject the current quotation revision
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Rejection recorded}, '422': {description: Invalid revision}}
+  /organisations/{organisation}/quote-requests/{quoteRequest}/routes/manual:
+    post:
+      summary: Record a reasoned, provider-entered route measurement
+      description: Requires quotation calculate permission, uses only the stored journey or an active same-tenant depot, validates optional WGS84 endpoints and uses stored postcodes when coordinates are unavailable, while excluding address data from the audit response.
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Manual route snapshot}, '403': {description: Permission denied}, '404': {description: Request or depot not found}, '422': {description: Invalid coordinates or measurement}}
   /health:
     get:
       summary: Check application process health
@@ -475,6 +732,11 @@ components:
       in: cookie
       name: vanora-session
       description: Sanctum first-party session (cookie name depends on APP_NAME or SESSION_COOKIE); unsafe requests require X-XSRF-TOKEN after GET /sanctum/csrf-cookie. Platform administration is locked outside local/testing until full per-session MFA is implemented.
+    guestQuoteCredential:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Cryptographically random, request-specific credential returned once or sent by verification email. It is accepted only after contact verification and expires after 14 days; never place it in a URL.
   requestBodies:
     TransportService:
       content: {application/json: {schema: {type: object, properties: {code: {type: string}, name: {type: string}, description: {type: [string, 'null']}, is_active: {type: boolean}, display_order: {type: integer}}}}}

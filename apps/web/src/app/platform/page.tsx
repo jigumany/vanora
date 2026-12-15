@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
 import { PlatformCatalogues } from '@/components/platform-catalogues';
+import { PlatformInventoryCatalogue } from '@/components/phase04-workspace';
 
 type Resource<T> = { data: T };
 
@@ -63,5 +64,6 @@ export default function PlatformPage() {
       <p className="text-sm text-slate-600">Platform access is protected by the server’s verified MFA gate. This interface does not grant access or replace API authorization.</p>
     </section>}
     {user && permissions.length > 0 && <PlatformCatalogues permissions={permissions} />}
+    {user && permissions.length > 0 && <PlatformInventoryCatalogue permissions={permissions} />}
   </main>;
 }

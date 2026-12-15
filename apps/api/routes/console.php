@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('vanora:outbox-relay')->everyMinute()->withoutOverlapping();
 Schedule::command('vanora:compliance-reminders')->daily()->withoutOverlapping();
+Schedule::command('vanora:quotations-expire')->everyFiveMinutes()->withoutOverlapping();
