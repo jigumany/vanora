@@ -725,6 +725,80 @@ paths:
   /organisations/{organisation}/availability/{resourceType}/{resource}/check:
     parameters: [{name: organisation, in: path, required: true, schema: {type: string}}, {name: resourceType, in: path, required: true, schema: {type: string, enum: [organisation, depot, vehicle, workforce]}}, {name: resource, in: path, required: true, schema: {type: string}}]
     post: {summary: Check schedule-based availability, security: [{cookieSession: []}], requestBody: {$ref: '#/components/requestBodies/AvailabilityCheck'}, responses: {'200': {description: Structured availability and rejection reasons}}}
+  /quotations/{quotation}/booking:
+    post:
+      summary: Create or retrieve the customer's booking from an accepted quotation revision
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Idempotently created customer booking}, '403': {description: Customer does not own the quotation}, '422': {description: Quotation is not accepted}}
+  /customer/bookings:
+    get:
+      summary: List bookings owned by the authenticated customer
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated customer-safe booking summaries}}
+  /organisations/{organisation}/bookings/{booking}/schedule:
+    post:
+      summary: Confirm a customer collection window and complete operational resource interval
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Schedule confirmed}, '403': {description: Booking permission required}, '409': {description: Resource conflict}}
+  /organisations/{organisation}/bookings/{booking}/allocate:
+    post:
+      summary: Manually assign an eligible vehicle, verified driver and optional crew
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Atomic resource allocation}, '403': {description: Dispatch permission required}, '409': {description: Reservation conflict}}
+  /organisations/{organisation}/bookings/{booking}/financial-entries:
+    get:
+      summary: Read tenant-scoped immutable booking financial entries and derived balance
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Financial ledger and balance}}
+    post:
+      summary: Record an external payment, refund, obligation or correction
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Idempotently recorded financial entry}, '403': {description: Payment permission required}, '422': {description: Invalid amount or currency}}
+  /driver/jobs:
+    get:
+      summary: List only currently assigned driver or crew jobs with minimum operational details
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Paginated assigned jobs}}
+  /bookings/{booking}:
+    get:
+      summary: Read a booking owned by the authenticated customer
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Customer-safe booking}, '404': {description: Not owned by the customer}}
+  /bookings/{booking}/cancel:
+    post:
+      summary: Cancel an eligible customer booking before goods enter custody
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Cancellation recorded with pending refund obligations as applicable}, '422': {description: Cancellation not permitted}}
+  /bookings/{booking}/schedule-requests:
+    post:
+      summary: Request a booking reschedule for provider review
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Schedule change request recorded}}
+  /bookings/{booking}/change-orders/{changeOrder}/accept:
+    post:
+      summary: Accept an issued immutable commercial change order
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Change order accepted and current booking total updated}}
+  /guest/quote-requests/{request}/booking:
+    get:
+      summary: Read the verified guest customer's booking using the existing quote credential
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Guest-safe booking}, '404': {description: No accessible booking}}
+  /organisations/{organisation}/bookings/{booking}/reservation-holds:
+    post:
+      summary: Create an atomic temporary reservation group for an operational interval
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Held reservations and expiry}, '409': {description: Resource conflict}}
+  /organisations/{organisation}/dispatch/bookings/{booking}/candidates:
+    get:
+      summary: Return bounded capacity, availability and eligibility candidates for manual dispatch
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Candidate resources and eligibility reasons}}
+  /driver/jobs/{booking}/milestones:
+    post:
+      summary: Record the next fulfilment milestone for the currently assigned verified driver
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Milestone recorded}, '404': {description: Not currently assigned to this driver}}
 components:
   securitySchemes:
     cookieSession:

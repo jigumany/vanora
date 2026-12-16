@@ -1,5 +1,6 @@
 <?php
 
+use App\Domains\Reservations\ReservationConflict;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\RequestCorrelationId;
 use App\Http\Middleware\RequirePlatformMfa;
@@ -29,4 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+        $exceptions->render(function (ReservationConflict $exception, Request $request) {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return response()->json(['message' => 'One or more resources are already reserved for this interval.'], 409);
+            }
+
+            return null;
+        });
     })->create();

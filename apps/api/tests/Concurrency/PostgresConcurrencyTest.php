@@ -11,6 +11,8 @@ use App\Models\OrganisationMembership;
 use App\Models\QuoteRequest;
 use App\Models\TransportService;
 use App\Models\User;
+use App\Models\Vehicle;
+use App\Models\VehicleType;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -20,12 +22,12 @@ use Illuminate\Support\Str;
 function concurrencyWorker(array $args, array $environment = [])
 {
     return Process::path(base_path())->env(['DB_DATABASE' => 'vanora_test', 'DB_SEARCH_PATH' => 'public', 'APP_ENV' => 'testing', 'REDIS_PREFIX' => 'vanora_backend_test_', 'HORIZON_PREFIX' => 'vanora_backend_test_horizon:', ...$environment])
-        ->timeout(30)->start(['php', 'tests/Support/concurrency-worker.php', 'public', ...$args]);
+        ->timeout(120)->start(['php', 'tests/Support/concurrency-worker.php', 'public', ...$args]);
 }
 
 function waitForChildren(array $processes): array
 {
-    $deadline = microtime(true) + 30;
+    $deadline = microtime(true) + 120;
     while (microtime(true) < $deadline) {
         $complete = true;
         foreach ($processes as $process) {
@@ -129,4 +131,25 @@ it('accepts the same issued quotation idempotently across independent PostgreSQL
     expect(collect($results)->every(fn ($result) => $result->successful()))->toBeTrue(collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
         ->and(DB::table('quotation_acceptances')->where('quotation_id', $quotation->getKey())->count())->toBe(1)
         ->and(DB::table('outbox_events')->where('event_type', 'QuotationAccepted.v1')->where('aggregate_id', $quotation->public_id)->count())->toBe(1);
+
+    $bookingResults = waitForChildren([
+        concurrencyWorker(['booking-create', (string) $quotation->getKey()]),
+        concurrencyWorker(['booking-create', (string) $quotation->getKey()]),
+    ]);
+    $booking = DB::table('bookings')->where('quotation_acceptance_id', DB::table('quotation_acceptances')->where('quotation_id', $quotation->getKey())->value('id'))->first();
+    expect(collect($bookingResults)->every(fn ($result) => $result->successful()))->toBeTrue(collect($bookingResults)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
+        ->and(DB::table('bookings')->where('quotation_acceptance_id', DB::table('quotation_acceptances')->where('quotation_id', $quotation->getKey())->value('id'))->count())->toBe(1)
+        ->and(DB::table('outbox_events')->where('event_type', 'BookingCreated.v1')->where('aggregate_id', $booking->public_id)->count())->toBe(1);
+
+    $vehicleType = VehicleType::factory()->create();
+    $vehicle = new Vehicle;
+    $vehicle->forceFill(['organisation_id' => $organisation->getKey(), 'vehicle_type_id' => $vehicleType->getKey(), 'registration_number' => 'CONCURRENT-1', 'status' => 'draft'])->save();
+    $startsAt = now()->addDays(10)->utc();
+    $endsAt = $startsAt->copy()->addHours(2);
+    $reservationResults = waitForChildren([
+        concurrencyWorker(['reservation-create', (string) $organisation->getKey(), (string) $booking->id, (string) $vehicle->getKey(), (string) $owner->getKey(), $startsAt->toISOString(), $endsAt->toISOString()]),
+        concurrencyWorker(['reservation-create', (string) $organisation->getKey(), (string) $booking->id, (string) $vehicle->getKey(), (string) $owner->getKey(), $startsAt->toISOString(), $endsAt->toISOString()]),
+    ]);
+    expect(collect($reservationResults)->filter(fn ($result) => $result->successful())->count())->toBe(1)
+        ->and(DB::table('resource_reservations')->where('organisation_id', $organisation->getKey())->where('resource_type', 'vehicle')->where('resource_id', $vehicle->getKey())->whereIn('status', ['held', 'confirmed'])->count())->toBe(1);
 });

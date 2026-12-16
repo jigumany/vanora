@@ -1,0 +1,3 @@
+# Booking scheduling
+
+Customer requested windows, provider confirmed collection windows, delivery estimates, actual milestones and operational reservation intervals are stored separately. The operational interval must cover the collection window. Duration estimation sums supplied approach, loading, accepted route, unloading, return, access and buffer inputs; missing route duration produces a manual review reason. It never guesses a route duration. Timestamps persist in UTC; provider timezone is snapshotted for display. Changing a confirmed collection time requires customer acceptance of a provider proposal and revalidates active allocations.

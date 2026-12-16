@@ -42,12 +42,35 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(page.getByText(/fixed · GBP · published/)).toBeVisible();
 
+    const dispatchDepot = await browserApi(page, `/organisations/${organisationId}/depots`, 'POST', { name: 'Phase 05 dispatch depot', address_line_1: '1 Dispatch Street', city: 'Preston', postcode: 'PR1 2AR', longitude: -2.703, latitude: 53.763, is_primary: true });
+    expect(dispatchDepot.status, JSON.stringify(dispatchDepot.body)).toBe(201);
+    const serviceArea = await browserApi(page, `/organisations/${organisationId}/service-areas`, 'POST', { name: 'Phase 05 Preston coverage', coverage_type: 'radius', purpose: 'both', depot_id: dispatchDepot.body.data.id, radius_metres: 50000 });
+    expect(serviceArea.status, JSON.stringify(serviceArea.body)).toBe(201);
     const vehicleResponse = await browserApi(page, `/organisations/${organisationId}/vehicles`, 'POST', {
-      registration_number: `P04${String(run).slice(-6)}`, vehicle_type_id: suitableVehicleType.id,
+      registration_number: `P04${String(run).slice(-6)}`, vehicle_type_id: suitableVehicleType.id, depot_id: dispatchDepot.body.data.id,
       status: 'active', capacity_verified: true, internal_length_mm: 3000, internal_width_mm: 1700,
       internal_height_mm: 1800, usable_payload_grams: 1000000,
     });
     expect(vehicleResponse.status, JSON.stringify(vehicleResponse.body)).toBe(201);
+    const phase05VehicleId = vehicleResponse.body.data.id as string;
+
+    const ownerMemberships = await browserApi(page, `/organisations/${organisationId}/members`);
+    const ownerMembership = ownerMemberships.body.data.find((membership: { user: { email: string } }) => membership.user.email === ownerEmail);
+    const workforceResponse = await browserApi(page, `/organisations/${organisationId}/workforce`, 'POST', { membership_id: ownerMembership.id, depot_id: dispatchDepot.body.data.id, can_drive: true, can_load: true });
+    expect(workforceResponse.status, JSON.stringify(workforceResponse.body)).toBe(201);
+    const phase05DriverId = workforceResponse.body.data.id as string;
+    const verifiedDriver = await browserApi(page, `/organisations/${organisationId}/workforce/${phase05DriverId}`, 'PATCH', { status: 'active', driving_status: 'verified', licence_categories: 'B', licence_expires_on: '2030-01-01' });
+    expect(verifiedDriver.status, JSON.stringify(verifiedDriver.body)).toBe(200);
+    const authorisation = await browserApi(page, `/organisations/${organisationId}/workforce/${phase05DriverId}/vehicles`, 'PUT', { vehicles: [{ id: phase05VehicleId }] });
+    expect(authorisation.status, JSON.stringify(authorisation.body)).toBe(200);
+
+    const dispatchMonday = new Date();
+    dispatchMonday.setUTCHours(10, 0, 0, 0);
+    dispatchMonday.setUTCDate(dispatchMonday.getUTCDate() + ((8 - dispatchMonday.getUTCDay()) % 7 || 7));
+    for (const [type, id] of [['vehicle', phase05VehicleId], ['workforce', phase05DriverId]] as const) {
+      const schedule = await browserApi(page, `/organisations/${organisationId}/availability/${type}/${id}/schedules`, 'POST', { weekday: 1, starts_at_local: '08:00', ends_at_local: '17:00', overnight: false, timezone: 'Europe/London' });
+      expect(schedule.status, JSON.stringify(schedule.body)).toBe(201);
+    }
 
     const rateCardList = await browserApi(page, `/organisations/${organisationId}/rate-cards`);
     const rateCard = rateCardList.body.data.data.find((row: { name: string }) => row.name === 'Phase 04 browser fixed rate');
@@ -126,6 +149,48 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await expect(guest.getByRole('button', { name: 'Accept quotation', exact: true })).toBeVisible();
     await guest.getByRole('button', { name: 'Accept quotation', exact: true }).click();
     await expect(guest.getByRole('status')).toContainText('does not create a booking or payment');
+    await expect(guest.getByRole('button', { name: 'Create booking', exact: true })).toBeVisible();
+    await guest.getByRole('button', { name: 'Create booking', exact: true }).click();
+    await expect(guest.getByRole('status')).toContainText('awaiting provider schedule confirmation');
+
+    await page.goto('/app');
+    await page.getByLabel('Selected organisation').selectOption(organisationId);
+    const bookingWorkspace = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Bookings and dispatch' }) });
+    const guestBooking = bookingWorkspace.getByRole('button').filter({ hasText: 'Guest Browser' });
+    await expect(guestBooking).toBeVisible();
+    await guestBooking.click();
+    const scheduleStart = dispatchMonday;
+    const localScheduleStart = new Date(scheduleStart.getTime() - scheduleStart.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    await bookingWorkspace.getByLabel('Confirmed collection window start').fill(localScheduleStart);
+    await bookingWorkspace.getByLabel('Operational resource start').fill(localScheduleStart);
+    await bookingWorkspace.getByRole('button', { name: 'Confirm schedule' }).click();
+    await expect(bookingWorkspace.getByText(/Booking: confirmed/)).toBeVisible();
+    await bookingWorkspace.getByRole('button', { name: 'Find eligible resources' }).click();
+    await expect(bookingWorkspace.getByText(/Eligible vehicle and driver combinations/)).toBeVisible();
+    await expect(bookingWorkspace.getByText(`${phase05VehicleId} · ${phase05DriverId}`)).toBeVisible();
+    await bookingWorkspace.locator('#booking-driver').fill(phase05DriverId);
+    await bookingWorkspace.locator('#booking-vehicle').fill(phase05VehicleId);
+    await bookingWorkspace.locator('#capacity-manual-override').check();
+    await bookingWorkspace.locator('#capacity-override-reason').fill('Verified the declared dimensions and approved this vehicle after manual capacity review.');
+    const allocationResponse = page.waitForResponse(response => response.url().endsWith('/allocate') && response.request().method() === 'POST');
+    await bookingWorkspace.getByRole('button', { name: 'Allocate resources' }).click();
+    const allocationResult = await allocationResponse;
+    expect(allocationResult.status(), await allocationResult.text()).toBe(201);
+    await expect(bookingWorkspace.getByText(/Allocation: allocated/)).toBeVisible();
+    await page.goto('/driver/jobs');
+    const driverWorkspace = page.locator('main').filter({ has: page.getByRole('heading', { name: 'My assigned jobs' }) });
+    await expect(driverWorkspace.getByRole('button', { name: 'start', exact: true })).toBeVisible();
+    await driverWorkspace.getByRole('button', { name: 'start', exact: true }).click();
+    await driverWorkspace.getByRole('button', { name: 'collection confirm', exact: true }).click();
+    await driverWorkspace.getByRole('button', { name: 'transit', exact: true }).click();
+    page.once('dialog', dialog => dialog.accept('Guest Browser recipient'));
+    await driverWorkspace.getByRole('button', { name: 'delivery confirm', exact: true }).click();
+    const completionResponse = page.waitForResponse(response => response.url().endsWith('/milestones') && response.request().method() === 'POST');
+    await driverWorkspace.getByRole('button', { name: 'complete', exact: true }).click();
+    const completionResult = await completionResponse;
+    expect(completionResult.status(), await completionResult.text()).toBe(200);
+    await expect(driverWorkspace.getByRole('status')).toContainText('Job status updated.');
+    await expect(driverWorkspace.getByRole('listitem')).toHaveCount(0);
     expect(requestId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/i);
   } finally {
     await platform.close();

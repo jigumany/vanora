@@ -47,3 +47,14 @@ Platform compliance officers have `platform.compliance.review`, including MFA gu
 | `organisation.quotations.withdraw` | Withdraw a current issued quotation |
 
 Customers use their own verified identity or a request-specific email-verified guest credential. Guest credentials do not grant provider permissions. These capabilities do not include booking, dispatch, reservation or payment rights.
+
+## Phase 05 booking and dispatch
+
+| Capability | Permission or relationship | Scope |
+| --- | --- | --- |
+| View/manage provider bookings | `organisation.bookings.view` / `organisation.bookings.manage` | Active organisation membership and provider organisation ID |
+| Dispatch candidates and allocation | `organisation.dispatch.view` / `organisation.dispatch.manage` | Provider booking; eligible tenant resources; explicit schedule |
+| Resolve fulfilment exceptions | `organisation.fulfilment.manage` | Provider booking and exception ID |
+| View/record financial entries | `organisation.payments.view` / `organisation.payments.manage` | Provider booking; no customer or driver financial access |
+| Customer booking access | Authenticated customer ownership or verified guest quote credential | Own accepted quotation request and resulting booking |
+| Driver job and milestones | Active, assigned, driving-verified workforce membership | Current allocation only; minimum stop/contact details |

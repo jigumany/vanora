@@ -1,0 +1,3 @@
+# Dispatch engine
+
+Dispatch is manual in Phase 05. Candidate queries are bounded and report availability, eligibility and indicative vehicle capacity; they do not rank or automatically assign resources. A dispatcher with `organisation.dispatch.manage` selects one vehicle, one verified driver and optional assistants. Assignment revalidates service eligibility, vehicle capacity and workforce availability, then confirms reservations and records a tenant allocation. Capacity exceptions require a reason and are retained with the allocation. Reassignment uses the same transaction and reservation path.

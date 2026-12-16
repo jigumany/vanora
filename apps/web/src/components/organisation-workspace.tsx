@@ -4,6 +4,7 @@ import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
 import { OperationsWorkspace } from '@/components/operations-workspace';
 import { ProviderPhase04 } from '@/components/phase04-workspace';
+import { ProviderPhase05 } from '@/components/phase05-workspace';
 
 type Resource<T> = { data: T };
 type Member = { id: string; status: string; role: string; permissions: string[]; user: { id: string; first_name: string; last_name: string; email: string } };
@@ -133,6 +134,7 @@ export function OrganisationWorkspace({ user, organisations, onChanged }: { user
       </section>}
       <OperationsWorkspace key={selectedId} organisationId={selectedId} permissions={activeOrganisation.my_permissions ?? []} members={members} />
       <ProviderPhase04 key={`phase04-${selectedId}`} organisation={activeOrganisation} permissions={activeOrganisation.my_permissions ?? []} />
+      <ProviderPhase05 key={`phase05-${selectedId}`} organisationId={selectedId} permissions={activeOrganisation.my_permissions ?? []} />
     </>}
   </div>;
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\AccessControl\TenantContext;
+use App\Domains\Bookings\Actions\CreateBookingFromAcceptedQuotation;
 use App\Domains\Depots\Actions\SaveDepot;
 use App\Domains\Organisations\Actions\AcceptOrganisationInvitation;
 use App\Domains\Organisations\Actions\ManageMembership;
@@ -11,6 +12,7 @@ use App\Models\Quotation;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 require dirname(__DIR__, 2).'/vendor/autoload.php';
 $app = require dirname(__DIR__, 2).'/bootstrap/app.php';
@@ -46,6 +48,28 @@ try {
         $quotation = Quotation::query()->findOrFail((int) $argv[3]);
         $app->make(AcceptQuotationRevision::class)
             ->handle($quotation, (int) $argv[4], null, true);
+    } elseif ($operation === 'booking-create') {
+        $quotation = Quotation::query()->findOrFail((int) $argv[3]);
+        $app->make(CreateBookingFromAcceptedQuotation::class)->handle($quotation, null, true);
+    } elseif ($operation === 'reservation-create') {
+        DB::table('resource_reservations')->insert([
+            'public_id' => (string) Str::ulid(),
+            'organisation_id' => (int) $argv[3],
+            'booking_id' => (int) $argv[4],
+            'resource_type' => 'vehicle',
+            'resource_role' => null,
+            'resource_id' => (int) $argv[5],
+            'physical_user_id' => null,
+            'reservation_group' => (string) Str::ulid(),
+            'starts_at' => $argv[7],
+            'ends_at' => $argv[8],
+            'status' => 'confirmed',
+            'hold_expires_at' => null,
+            'created_by' => (int) $argv[6],
+            'confirmed_at' => now(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     fwrite(STDOUT, "success\n");

@@ -1,0 +1,3 @@
+# Booking amendments
+
+Commercial amendments are immutable, revisioned change orders containing scope, previous total, signed adjustment, tax adjustment, revised total and expiry. The customer must accept the issued order before it changes the current booking total. Operational contact and instruction changes are recorded as before/after snapshots and do not modify the accepted commercial agreement. Rescheduling is a request/proposal/acceptance/confirmation workflow; confirmed resources are atomically revalidated. Cancellation is idempotent, blocked after custody and records zero automatic penalty until an approved cancellation policy exists.

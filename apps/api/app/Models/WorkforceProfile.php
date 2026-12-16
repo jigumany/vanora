@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Concerns\HasUlids;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
@@ -29,6 +30,12 @@ class WorkforceProfile extends Model
     public function uniqueIds(): array
     {
         return ['public_id'];
+    }
+
+    /** @return BelongsTo<OrganisationMembership, $this> */
+    public function membership(): BelongsTo
+    {
+        return $this->belongsTo(OrganisationMembership::class, 'membership_id');
     }
 
     protected function casts(): array

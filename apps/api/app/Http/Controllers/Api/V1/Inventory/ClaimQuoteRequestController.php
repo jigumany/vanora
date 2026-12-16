@@ -27,6 +27,7 @@ final class ClaimQuoteRequestController
             if ($locked->customer_user_id === null) {
                 $locked->forceFill(['customer_user_id' => $user->getKey(), 'guest_credential_hash' => null,
                     'guest_expires_at' => null, 'contact_verification_code_hash' => null, 'contact_verification_expires_at' => null])->save();
+                DB::table('bookings')->where('quote_request_id', $locked->getKey())->whereNull('customer_user_id')->update(['customer_user_id' => $user->getKey(), 'updated_at' => now()]);
                 $audit->handle($locked->provider_organisation_id, $user->getKey(), 'quote_request.account.claimed', 'quote_request', $locked->public_id,
                     ['customer_user_id' => null], ['customer_user_id' => $user->getKey(), 'guest_access_revoked' => true], $request->attributes->get('request_id'));
             }

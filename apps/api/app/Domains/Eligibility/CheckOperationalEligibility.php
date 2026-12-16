@@ -137,7 +137,7 @@ final class CheckOperationalEligibility
             $reasons[] = 'DELIVERY_OUTSIDE_COVERAGE';
         }
         foreach ([['vehicle', $vehicle->getKey()], ['workforce', $driver->getKey()], ...$crew->map(fn (WorkforceProfile $profile): array => ['workforce', $profile->getKey()])->all()] as [$type, $id]) {
-            if (! $this->availability->handle($organisationId, $type, $id, $start, $end)['available']) {
+            if (! $this->availability->handle($organisationId, $type, $id, $start, $end, isset($data['reservation_group']) ? (string) $data['reservation_group'] : null)['available']) {
                 $reasons[] = 'RESOURCE_UNAVAILABLE';
             }
         }

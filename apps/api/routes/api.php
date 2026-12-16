@@ -15,6 +15,8 @@ Route::prefix('v1')->group(function (): void {
     require __DIR__.'/inventory.php';
     require __DIR__.'/pricing.php';
     require __DIR__.'/quotations.php';
+    require __DIR__.'/bookings.php';
+    require __DIR__.'/payments.php';
     Route::get('/health', fn () => response()->json(['status' => 'ok']))->name('health');
     Route::get('/ready', function () {
         try {

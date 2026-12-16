@@ -1,0 +1,3 @@
+# Fulfilment lifecycle
+
+Only the currently assigned, active and driving-verified workforce member can record driver milestones. State transitions move through job start, collection, transit, delivery and completion. Delivery requires a named recipient; the proof record is append-only. A failed collection or delivery is recorded as an operational exception and fulfilment event. A provider resolves the exception before the workflow can recover or complete. Completion releases the reservation group and closes the allocation. Driver responses expose only stop instructions and contact details needed to fulfil the assigned job.

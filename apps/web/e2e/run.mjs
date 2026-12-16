@@ -19,5 +19,17 @@ const servers = await Promise.all([[3000, 'web', 3000], [8000, 'nginx', 80]].map
     server.listen(port, '127.0.0.1', () => resolve(server));
   }),
 ));
+async function waitFor(url) {
+  const deadline = Date.now() + 90_000;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(2_000) });
+      if (response.ok) return;
+    } catch { /* The API and web containers can take longer to warm after recreation. */ }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`Acceptance dependency did not become ready: ${url}`);
+}
+await Promise.all([waitFor('http://nginx/up'), waitFor('http://web:3000/register')]);
 const child = spawn('node', ['node_modules/@playwright/test/cli.js', 'test'], { stdio: 'inherit' });
 child.on('exit', (code) => { servers.forEach((server) => server.close()); process.exitCode = code ?? 1; });

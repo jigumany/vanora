@@ -65,6 +65,7 @@ export default function ApplicationPage() {
     <header className="flex items-center justify-between border-b border-slate-200 pb-5">
       <Link href="/" className="text-xl font-bold text-blue-800">Vanora</Link>
       {!!user?.platform_permissions?.length && <Link href="/platform" className="text-sm font-semibold text-blue-800">Platform administration</Link>}
+      <nav className="flex gap-3 text-sm"><Link href="/bookings" className="underline">Customer bookings</Link><Link href="/driver/jobs" className="underline">Driver jobs</Link></nav>
       <button onClick={logout} className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold">Sign out</button>
     </header>
     <section className="py-8">

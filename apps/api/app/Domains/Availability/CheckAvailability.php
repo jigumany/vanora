@@ -9,7 +9,7 @@ use InvalidArgumentException;
 final class CheckAvailability
 {
     /** @return array{available: bool, reasons: list<string>, intervals: list<array{starts_at: string, ends_at: string}>} */
-    public function handle(int $organisationId, string $resourceType, int $resourceId, CarbonImmutable $start, CarbonImmutable $end): array
+    public function handle(int $organisationId, string $resourceType, int $resourceId, CarbonImmutable $start, CarbonImmutable $end, ?string $excludeReservationGroup = null): array
     {
         if (! in_array($resourceType, ['organisation', 'depot', 'vehicle', 'workforce'], true)
             || $start->greaterThanOrEqualTo($end) || $end->getTimestamp() - $start->getTimestamp() > 14 * 86400) {
@@ -23,6 +23,15 @@ final class CheckAvailability
         };
         if ($resource === null || $resource->status !== 'active') {
             return $this->rejected('resource_inactive');
+        }
+        if (in_array($resourceType, ['vehicle', 'workforce'], true) && DB::table('resource_reservations')->where('organisation_id', $organisationId)
+            ->where('resource_type', $resourceType)->where('resource_id', $resourceId)->whereIn('status', ['held', 'confirmed'])
+            ->when($excludeReservationGroup !== null, fn ($query) => $query->where('reservation_group', '<>', $excludeReservationGroup))
+            ->where('starts_at', '<', $end->utc())->where('ends_at', '>', $start->utc())
+            ->where(function ($query): void {
+                $query->where('status', 'confirmed')->orWhereNull('hold_expires_at')->orWhere('hold_expires_at', '>', now('UTC'));
+            })->exists()) {
+            return $this->rejected('reserved');
         }
         if ($resourceType === 'workforce' && ! DB::table('workforce_profiles')->join('organisation_memberships', 'organisation_memberships.id', '=', 'workforce_profiles.membership_id')
             ->join('users', 'users.id', '=', 'organisation_memberships.user_id')->where('workforce_profiles.id', $resourceId)

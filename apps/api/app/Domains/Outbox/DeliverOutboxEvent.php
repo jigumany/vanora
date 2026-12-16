@@ -2,6 +2,7 @@
 
 namespace App\Domains\Outbox;
 
+use App\Mail\BookingUpdateMail;
 use App\Mail\ComplianceExpiryReminderMail;
 use App\Mail\OrganisationInvitationMail;
 use Illuminate\Support\Facades\Crypt;
@@ -42,11 +43,26 @@ final class DeliverOutboxEvent
                 if ($organisation) {
                     Mail::to($organisation->contact_email ?: $organisation->owner_email)->send(new ComplianceExpiryReminderMail($organisation->name, $payload['expires_on'], $payload['reminder_type']));
                 }
+            } elseif (str_starts_with($event->event_type, 'Booking')) {
+                $booking = DB::table('bookings')->where('public_id', $payload['booking_id'] ?? '')->where('provider_organisation_id', $event->organisation_id)->first();
+                if ($booking !== null) {
+                    $snapshot = json_decode($booking->snapshot, true, flags: JSON_THROW_ON_ERROR);
+                    $recipients = array_filter([$snapshot['customer']['email'] ?? null, DB::table('organisations')->where('id', $event->organisation_id)->value('contact_email')]);
+                    $driver = DB::table('booking_allocations as a')->join('workforce_profiles as w', 'w.id', '=', 'a.driver_workforce_id')->join('organisation_memberships as m', 'm.id', '=', 'w.membership_id')->join('users as u', 'u.id', '=', 'm.user_id')->where('a.booking_id', $booking->id)->where('a.status', 'allocated')->value('u.email');
+                    if (is_string($driver) && $driver !== '') {
+                        $recipients[] = $driver;
+                    }
+                    foreach (array_unique($recipients) as $recipient) {
+                        if (is_string($recipient) && $recipient !== '') {
+                            Mail::to($recipient)->send(new BookingUpdateMail($booking->booking_reference, $payload));
+                        }
+                    }
+                }
             } else {
                 throw new \UnexpectedValueException('Unsupported outbox event type.');
             }
 
-            $completedPayload = match ($event->event_type) {
+            $completedPayload = str_starts_with($event->event_type, 'Booking') ? ['booking_id' => $payload['booking_id'] ?? null] : match ($event->event_type) {
                 'organisation.invitation.created.v1' => ['invitation_id' => $payload['invitation_id']],
                 'compliance.document.expiry-reminder.v1' => ['document_id' => $payload['document_id'], 'reminder_type' => $payload['reminder_type']],
                 default => ['organisation_id' => $payload['organisation_id']],
