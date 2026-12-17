@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
 import { PlatformCatalogues } from '@/components/platform-catalogues';
 import { PlatformInventoryCatalogue } from '@/components/phase04-workspace';
+import { PlatformIntelligence } from '@/components/platform-intelligence';
 
 type Resource<T> = { data: T };
 
@@ -65,5 +66,6 @@ export default function PlatformPage() {
     </section>}
     {user && permissions.length > 0 && <PlatformCatalogues permissions={permissions} />}
     {user && permissions.length > 0 && <PlatformInventoryCatalogue permissions={permissions} />}
+    {user && permissions.length > 0 && <PlatformIntelligence permissions={permissions} />}
   </main>;
 }

@@ -1,0 +1,161 @@
+'use client';
+
+import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import Image from 'next/image';
+import { api, apiBlob } from '@/lib/browser-api';
+
+type Suggestion = { id: string; label: string; quantity: number; requires_review: boolean; review_reason: string | null; duplicate_group: string | null; duplicate_resolution: string | null; status: string; catalogue_item_id: string | null; catalogue_item_name: string | null; candidate_item_ids: string[]; customer_measurements: Record<string, number | null> | null };
+type Analysis = { id: string; status: string; error_classification: string | null; result_summary?: { image_quality_issues?: Array<{ image_id: string; issue: string }> }; suggestions: Suggestion[] };
+type ImageRecord = { id: string; filename: string; processing_status: string; security_status: string };
+type RequestInventory = { inventory_confirmed: boolean; items: Array<{ id: string; name: string; quantity: number; measurement_source: string }> };
+const fieldClass = 'mt-1 block w-full rounded border border-slate-300 p-2';
+
+export function InventoryRecognition({ quoteId, path, authorization, provider = false, onConfirmed }: {
+  quoteId: string; path: string; authorization?: string; provider?: boolean; onConfirmed?: () => void;
+}) {
+  const [images, setImages] = useState<ImageRecord[]>([]);
+  const [requestInventory, setRequestInventory] = useState<RequestInventory | null>(null);
+  const [previews, setPreviews] = useState<Record<string, string>>({});
+  const [analysis, setAnalysis] = useState<Analysis | null>(null);
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [manualAdded, setManualAdded] = useState(false);
+  const headers = useMemo(() => {
+    const result: Record<string, string> = {};
+    if (authorization) result.Authorization = `Bearer ${authorization}`;
+    return result;
+  }, [authorization]);
+  const base = `${path}/quote-requests/${quoteId}`;
+
+  const refresh = useCallback(async () => {
+    const result = await api<{ data: ImageRecord[] }>(`${base}/images`, { headers });
+    setImages(result.data);
+  }, [base, headers]);
+
+  useEffect(() => { const controller = new AbortController(); void api<{ data: ImageRecord[] }>(`${base}/images`, { headers, signal: controller.signal }).then(result => { if (!controller.signal.aborted) setImages(result.data); }).catch(error => { if (!controller.signal.aborted) setNotice((error as Error).message); }); return () => controller.abort(); }, [base, headers]);
+  useEffect(() => {
+    if (!images.some(image => image.processing_status === 'pending' || image.processing_status === 'preparing')) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void api<{ data: ImageRecord[] }>(`${base}/images`, { headers, signal: controller.signal })
+        .then(result => { if (!controller.signal.aborted) setImages(result.data); })
+        .catch(error => { if (!controller.signal.aborted) setNotice((error as Error).message); });
+    }, 1500);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [base, headers, images]);
+  const refreshInventory = useCallback(async () => {
+    const result = await api<{ data: RequestInventory }>(base, { headers });
+    setRequestInventory(result.data);
+  }, [base, headers]);
+  useEffect(() => { const controller = new AbortController(); void api<{ data: RequestInventory }>(base, { headers, signal: controller.signal }).then(result => { if (!controller.signal.aborted) setRequestInventory(result.data); }).catch(() => undefined); return () => controller.abort(); }, [base, headers]);
+
+  useEffect(() => {
+    const controller = new AbortController(); const urls: Record<string, string> = {};
+    void Promise.all(images.filter(image => image.processing_status === 'ready').map(async image => {
+      try { const blob = await apiBlob(`${base}/images/${image.id}/preview`, headers, controller.signal); urls[image.id] = URL.createObjectURL(blob); }
+      catch { /* Keep the authorized filename/status visible when a preview is unavailable. */ }
+    })).then(() => { if (!controller.signal.aborted) setPreviews(urls); else Object.values(urls).forEach(URL.revokeObjectURL); });
+    return () => { controller.abort(); Object.values(urls).forEach(URL.revokeObjectURL); };
+  }, [base, headers, images]);
+
+  async function upload(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const files = Array.from((form.elements.namedItem('photos') as HTMLInputElement).files ?? []);
+    if (!files.length) return;
+    setBusy(true); try {
+      for (const file of files) { const body = new FormData(); body.append('image', file); await api(`${base}/images`, { method: 'POST', headers, body }); }
+      form.reset(); await refresh(); setAnalysis(null); setNotice('Photos uploaded privately. They are being checked and prepared before analysis.');
+    } catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function startAnalysis() {
+    setBusy(true); setNotice('Preparing inventory analysis…');
+    try {
+      const started = await api<{ data: Analysis }>(`${base}/inventory-analyses`, { method: 'POST', headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() }, body: '{}' });
+      await pollAnalysis(started.data);
+    } catch (error) { setNotice(`${(error as Error).message} You can continue with the provider’s manual inventory workflow.`); } finally { setBusy(false); }
+  }
+
+  async function pollAnalysis(initial: Analysis) {
+    let current = initial; setAnalysis(current);
+    for (let attempt = 0; attempt < 45 && ['pending', 'preparing_images', 'queued', 'processing'].includes(current.status); attempt++) {
+      await new Promise(resolve => window.setTimeout(resolve, 2000));
+      const result = await api<{ data: Analysis }>(`${base}/inventory-analyses/${current.id}`, { headers }); current = result.data; setAnalysis(current);
+    }
+    setNotice(current.status === 'completed' || current.status === 'requires_review' ? 'Recognition is ready for review. Confirm every item before continuing.' : current.status === 'failed' ? `Analysis failed (${current.error_classification ?? 'unknown'}). Add items manually or ask the provider to retry.` : 'Analysis is still running. Refresh to check its status.');
+  }
+
+  async function updateSuggestion(suggestion: Suggestion, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const data = new FormData(event.currentTarget); setBusy(true);
+    try {
+      const measurements = Object.fromEntries(['length_mm', 'width_mm', 'height_mm', 'weight_grams'].filter(key => Boolean(data.get(key))).map(key => [key, Number(data.get(key))]));
+      const duplicateResolution = String(data.get('duplicate_resolution') || '');
+      const catalogueItemId = String(data.get('catalogue_item_id') || '');
+      const body = { label: String(data.get('label')), quantity: Number(data.get('quantity')), include: data.get('include') === 'on', ...(duplicateResolution ? { duplicate_resolution: duplicateResolution } : {}), ...(catalogueItemId ? { catalogue_item_id: catalogueItemId } : {}), ...(Object.values(measurements).some(value => value !== null) ? { customer_measurements: measurements } : {}) };
+      await api(`${base}/inventory-analyses/${analysis?.id}/suggestions/${suggestion.id}`, { method: 'PATCH', headers, body: JSON.stringify(body) });
+      const result = await api<{ data: Analysis }>(`${base}/inventory-analyses/${analysis?.id}`, { headers }); setAnalysis(result.data); setNotice('Suggestion saved. AI size estimates are advisory; use customer or measured dimensions when known.');
+    } catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function confirm() {
+    if (!analysis) return; setBusy(true); try { await api(`${base}/inventory-analyses/${analysis.id}/confirm`, { method: 'POST', headers, body: '{}' }); await refreshInventory(); setNotice('Reviewed inventory confirmed and added to the quotation request.'); onConfirmed?.(); } catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function cancelAnalysis() {
+    if (!analysis) return; setBusy(true); try { const result = await api<{ data: { id: string; status: string } }>(`${base}/inventory-analyses/${analysis.id}/cancel`, { method: 'POST', headers, body: '{}' }); setAnalysis({ ...analysis, status: result.data.status }); setNotice('Inventory analysis cancelled. You can continue with manual entry or start a new analysis.'); }
+    catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function addManualItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); const form = event.currentTarget; const data = new FormData(form); setBusy(true);
+    try {
+      await api(`${base}/items`, { method: 'POST', headers, body: JSON.stringify({
+        source: provider ? 'operator' : 'customer', name: String(data.get('name')), quantity: Number(data.get('quantity')),
+        length_mm: data.get('length_mm') ? Number(data.get('length_mm')) : null,
+        width_mm: data.get('width_mm') ? Number(data.get('width_mm')) : null,
+        height_mm: data.get('height_mm') ? Number(data.get('height_mm')) : null,
+        weight_grams: data.get('weight_grams') ? Number(data.get('weight_grams')) : null,
+        measurement_source: provider ? 'operator_measured' : 'customer_reported',
+      }) });
+      form.reset(); setManualAdded(true); await refreshInventory(); setNotice('Manual inventory item saved. Add any other items, then confirm the inventory.'); onConfirmed?.();
+    } catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function confirmManualInventory() {
+    setBusy(true); try { await api(`${base}/confirm-inventory`, { method: 'POST', headers, body: '{}' }); await refreshInventory(); setNotice('Manual inventory confirmed. The provider can now prepare the quotation.'); onConfirmed?.(); }
+    catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  async function deleteImage(image: ImageRecord) {
+    if (!window.confirm(`Remove ${image.filename || 'this photo'} from this request?`)) return;
+    setBusy(true); try { await api(`${base}/images/${image.id}`, { method: 'DELETE', headers }); await refresh(); setAnalysis(null); setNotice('Photo removed. A new analysis is required for the updated image set.'); }
+    catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+  }
+
+  return <section aria-label="Photo inventory recognition" className="mt-4 rounded border border-blue-200 bg-blue-50/40 p-4">
+    <h4 className="font-semibold">Build inventory from photos</h4>
+    <p className="mt-1 text-sm text-slate-700">Upload clear item photos. Recognition suggests descriptions and counts only; review the list and provide actual measurements where possible. Photos remain private.</p>
+    <p className="mt-1 text-xs text-slate-600">If you choose photo recognition, prepared photos are sent to Vanora’s configured AI provider. Default retention is up to 30 days for originals and 90 days for private previews. You can continue with manual inventory instead.</p>
+    {requestInventory && <div className="mt-3 rounded border bg-white p-3"><h5 className="font-medium">Current request inventory · {requestInventory.inventory_confirmed ? 'confirmed' : 'not confirmed'}</h5>{requestInventory.items.length ? <ul className="mt-1 list-inside list-disc text-sm">{requestInventory.items.map(item => <li key={item.id}>{item.name} × {item.quantity} · {item.measurement_source.replaceAll('_', ' ')}</li>)}</ul> : <p className="mt-1 text-sm text-slate-600">No items added yet.</p>}</div>}
+    <form onSubmit={event => void upload(event)} className="mt-3 flex flex-wrap items-end gap-3">
+      <label className="text-sm">Choose JPEG, PNG or WebP photos<input className={fieldClass} type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required /></label>
+      <label className="flex items-center gap-2 text-sm"><input name="photo-processing-consent" type="checkbox" required /> I agree to use photo recognition for this request.</label>
+      <button disabled={busy || images.length >= 10} className="rounded border bg-white px-4 py-2">Upload photos</button>
+    </form>
+    <ul className="mt-3 grid gap-3 sm:grid-cols-2" aria-label="Uploaded photos">{images.map(image => <li key={image.id} className="flex items-center gap-3 rounded border bg-white p-2 text-sm">{previews[image.id] && <Image unoptimized src={previews[image.id]} alt={`Private preview of ${image.filename || 'uploaded item photo'}`} width={80} height={80} className="h-20 w-20 rounded object-cover" />}<span className="min-w-0 flex-1">{image.filename || 'Uploaded photo'} · {image.processing_status.replaceAll('_', ' ')}{image.security_status === 'quarantined' ? ' · security review pending' : ''}</span><button type="button" disabled={busy} onClick={() => void deleteImage(image)} className="rounded border px-2 py-1">Remove photo</button></li>)}</ul>
+    <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy || images.length === 0} onClick={() => void startAnalysis()} className="rounded bg-blue-700 px-4 py-2 font-semibold text-white">{busy ? 'Working…' : provider ? 'Recognize inventory' : 'Recognize items'}</button>{analysis && ['pending', 'preparing_images', 'queued', 'processing'].includes(analysis.status) && <button type="button" disabled={busy} onClick={() => void cancelAnalysis()} className="rounded border px-4 py-2">Cancel analysis</button>}{provider && analysis?.status === 'failed' && <button type="button" disabled={busy} onClick={() => { setBusy(true); void api<{ data: Analysis }>(`${base}/inventory-analyses/${analysis.id}/retry`, { method: 'POST', headers, body: '{}' }).then(result => pollAnalysis(result.data)).catch(error => setNotice((error as Error).message)).finally(() => setBusy(false)); }} className="rounded border bg-white px-4 py-2">Retry failed analysis</button>}</div>
+    {analysis && <div className="mt-4" aria-live="polite"><h5 className="font-medium">Analysis: {analysis.status.replaceAll('_', ' ')}</h5>{analysis.result_summary?.image_quality_issues?.length ? <p className="mt-2 rounded bg-amber-50 p-3 text-sm">Photo quality suggestions: {analysis.result_summary.image_quality_issues.map(issue => issue.issue.replaceAll('_', ' ')).join(', ')}. Consider uploading a brighter, closer photo if anything is hidden.</p> : null}{analysis.suggestions.length > 0 ? <ul className="mt-2 space-y-3">{analysis.suggestions.map(suggestion => <li key={suggestion.id} className="rounded border bg-white p-3"><form onSubmit={event => void updateSuggestion(suggestion, event)} className="grid gap-3 sm:grid-cols-2">
+      <label className="text-sm">Item description<input name="label" required maxLength={180} defaultValue={suggestion.label} className={fieldClass} /></label>
+      <label className="text-sm">Quantity<input name="quantity" type="number" min="1" max="10000" required defaultValue={suggestion.quantity} className={fieldClass} /></label>
+      <label className="flex items-center gap-2 text-sm"><input name="include" type="checkbox" defaultChecked={suggestion.status !== 'excluded'} /> Include in inventory</label>
+      {(suggestion.catalogue_item_name || suggestion.candidate_item_ids.length > 0) && <label className="text-sm">Catalogue match<select name="catalogue_item_id" defaultValue={suggestion.catalogue_item_id ?? ''} className={fieldClass}><option value="">Use custom item description</option>{suggestion.catalogue_item_id && <option value={suggestion.catalogue_item_id}>{suggestion.catalogue_item_name ?? 'Current match'}</option>}{suggestion.candidate_item_ids.filter(id => id !== suggestion.catalogue_item_id).map(id => <option key={id} value={id}>Suggested catalogue item · {id}</option>)}</select></label>}
+      <fieldset className="grid grid-cols-2 gap-2 sm:col-span-2"><legend className="text-sm font-medium">Actual measurements, if known</legend>{(['length_mm', 'width_mm', 'height_mm', 'weight_grams'] as const).map(key => <label key={key} className="text-xs">{key.replaceAll('_', ' ')}<input name={key} type="number" min="1" defaultValue={suggestion.customer_measurements?.[key] ?? ''} className={fieldClass} /></label>)}</fieldset>
+      {suggestion.duplicate_group && <label className="text-sm">Duplicate decision<select name="duplicate_resolution" defaultValue={suggestion.duplicate_resolution ?? ''} className={fieldClass}><option value="">Choose whether these photos show the same item</option><option value="same_item">Same item in multiple photos</option><option value="distinct">Separate items</option><option value="exclude">Exclude this suggestion</option></select></label>}
+      <p className="text-sm text-slate-600 sm:col-span-2">{suggestion.catalogue_item_name ? `Catalogue match: ${suggestion.catalogue_item_name}` : suggestion.candidate_item_ids.length ? 'Possible catalogue matches are available for provider review.' : 'No confident catalogue match.'}{suggestion.requires_review ? ` Review: ${suggestion.review_reason ?? 'Please check this suggestion.'}` : ''}{suggestion.customer_measurements ? ' Customer supplied measurements recorded.' : ' AI dimensions are not used as measured capacity.'}</p>
+      <button disabled={busy} className="justify-self-start rounded border px-3 py-2">Save item review</button></form></li>)}</ul> : ['pending', 'preparing_images', 'queued', 'processing'].includes(analysis.status) ? <p className="text-sm">Analysis is in progress. Select recognition again after uploads finish to refresh.</p> : <p className="text-sm">No suggestions are available. Use the manual item entry below.</p>}
+      {(analysis.status === 'completed' || analysis.status === 'requires_review') && <button type="button" disabled={busy || analysis.suggestions.some(item => item.duplicate_group && !item.duplicate_resolution)} onClick={() => void confirm()} className="mt-3 rounded bg-green-700 px-4 py-2 font-semibold text-white">Confirm reviewed inventory</button>}
+    </div>}
+    {notice && <p role="status" className="mt-3 rounded bg-white p-3 text-sm">{notice}</p>}
+    <form onSubmit={event => void addManualItem(event)} className="mt-4 grid gap-3 rounded border bg-white p-3 sm:grid-cols-2"><h5 className="font-medium sm:col-span-2">Add an item manually</h5><label className="text-sm">Item name<input name="name" required maxLength={180} className={fieldClass} /></label><label className="text-sm">Quantity<input name="quantity" required type="number" min="1" max="10000" defaultValue="1" className={fieldClass} /></label>{(['length_mm', 'width_mm', 'height_mm', 'weight_grams'] as const).map(key => <label key={key} className="text-sm">{key.replaceAll('_', ' ')}<input name={key} type="number" min="1" className={fieldClass} /></label>)}<button disabled={busy} className="justify-self-start rounded border px-3 py-2">Save manual item</button>{!provider && !requestInventory?.inventory_confirmed && (manualAdded || (requestInventory?.items.length ?? 0) > 0) && <button type="button" disabled={busy} onClick={() => void confirmManualInventory()} className="justify-self-start rounded bg-green-700 px-3 py-2 font-semibold text-white">Confirm manual inventory</button>}</form>
+    <p className="mt-2 text-xs text-slate-600">Recognition can be skipped or retried. Manually entered items remain available whenever image processing or the provider is unavailable.</p>
+  </section>;
+}

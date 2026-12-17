@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Inventory\ClaimQuoteRequestController;
+use App\Http\Controllers\Api\V1\Inventory\CustomerQuoteRequestController;
 use App\Http\Controllers\Api\V1\Inventory\GuestQuoteRequestController;
 use App\Http\Controllers\Api\V1\Inventory\InventoryCatalogueController;
 use App\Http\Controllers\Api\V1\Inventory\InventoryVariantController;
@@ -19,6 +20,7 @@ Route::get('quote-providers', [QuoteProviderController::class, 'index'])
 Route::get('catalogues/inventory', [InventoryCatalogueController::class, 'index']);
 
 Route::middleware(['auth:sanctum', 'account.active', 'verified'])->group(function (): void {
+    Route::get('quote-requests/{request}', [CustomerQuoteRequestController::class, 'show']);
     Route::prefix('platform')->middleware('platform.mfa')->group(function (): void {
         Route::get('inventory', [InventoryCatalogueController::class, 'platform']);
         Route::post('inventory/categories', [InventoryCatalogueController::class, 'createCategory'])->middleware('throttle:20,1,inventory-catalogue-write');

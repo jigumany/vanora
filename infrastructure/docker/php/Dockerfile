@@ -1,7 +1,9 @@
 FROM php:8.4.15-fpm-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git unzip libicu-dev libpq-dev libzip-dev libonig-dev libxml2-dev \
-    && docker-php-ext-install -j"$(nproc)" intl mbstring opcache pcntl pdo_pgsql zip \
+    libjpeg62-turbo-dev libpng-dev libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install -j"$(nproc)" exif gd intl mbstring opcache pcntl pdo_pgsql zip \
     && pecl install redis-6.2.0 \
     && docker-php-ext-enable redis \
     && rm -rf /var/lib/apt/lists/*

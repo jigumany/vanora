@@ -34,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property-read Collection<int, QuoteRequestItem> $items
+ * @property-read Collection<int, QuoteRequestImage> $images
  * @property-read TransportService|null $transportService
  * @property-read Quotation|null $quotation
  */
@@ -66,5 +67,17 @@ class QuoteRequest extends Model
     public function items(): HasMany
     {
         return $this->hasMany(QuoteRequestItem::class);
+    }
+
+    /** @return HasMany<QuoteRequestImage, $this> */
+    public function images(): HasMany
+    {
+        return $this->hasMany(QuoteRequestImage::class);
+    }
+
+    /** @return HasMany<InventoryAnalysisRequest, $this> */
+    public function inventoryAnalyses(): HasMany
+    {
+        return $this->hasMany(InventoryAnalysisRequest::class, 'quote_request_id');
     }
 }

@@ -3,12 +3,14 @@
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Bookings\Actions\CreateBookingFromAcceptedQuotation;
 use App\Domains\Depots\Actions\SaveDepot;
+use App\Domains\Intelligence\Actions\StartInventoryAnalysis;
 use App\Domains\Organisations\Actions\AcceptOrganisationInvitation;
 use App\Domains\Organisations\Actions\ManageMembership;
 use App\Domains\Quotations\Actions\AcceptQuotationRevision;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
 use App\Models\Quotation;
+use App\Models\QuoteRequest;
 use App\Models\User;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
@@ -51,6 +53,9 @@ try {
     } elseif ($operation === 'booking-create') {
         $quotation = Quotation::query()->findOrFail((int) $argv[3]);
         $app->make(CreateBookingFromAcceptedQuotation::class)->handle($quotation, null, true);
+    } elseif ($operation === 'inventory-analysis-start') {
+        $quote = QuoteRequest::query()->findOrFail((int) $argv[3]);
+        $app->make(StartInventoryAnalysis::class)->handle($quote, 'concurrency-'.$argv[4]);
     } elseif ($operation === 'reservation-create') {
         DB::table('resource_reservations')->insert([
             'public_id' => (string) Str::ulid(),

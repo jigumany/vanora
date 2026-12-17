@@ -56,9 +56,9 @@ paths:
       responses: {'200': {description: Variant updated}, '403': {description: Permission or MFA required}, '404': {description: Variant not found}}
   /quote-requests:
     post:
-      summary: Create a guest or authenticated customer's quotation request
+      summary: Create a guest or authenticated customer quotation request; inventory may be empty for photo capture
       description: Guest access is delivered once and verified by an emailed code. The raw credential is never placed in a URL.
-      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [provider_organisation_id, contact_name, contact_email, transport_service_id, journey, collection_access, delivery_access, items]}}}}
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [provider_organisation_id, contact_name, contact_email, transport_service_id, journey, collection_access, delivery_access]}}}}
       responses: {'201': {description: Request and one-time access credential}, '422': {description: Invalid request}, '429': {description: Throttled}}
   /guest/quote-request/verify:
     post:
@@ -799,6 +799,168 @@ paths:
       summary: Record the next fulfilment milestone for the currently assigned verified driver
       security: [{cookieSession: []}]
       responses: {'200': {description: Milestone recorded}, '404': {description: Not currently assigned to this driver}}
+      responses: {'201': {description: Request created; guest credentials are returned once only}, '422': {description: Invalid request}}
+  /guest/quote-requests/{request}/images:
+    get:
+      summary: List private photo metadata after guest credential verification
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Private image metadata}, '404': {description: Request unavailable}}
+    post:
+      summary: Upload and queue secure preparation of a private quote photograph
+      security: [{guestQuoteCredential: []}]
+      requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [image], properties: {image: {type: string, format: binary}}}}}}
+      responses: {'201': {description: Photograph stored privately and preparation queued}, '422': {description: Unsupported or excessive image}, '429': {description: Upload limit reached}}
+  /guest/quote-requests/{request}/images/{image}/preview:
+    get:
+      summary: Stream a prepared JPEG after guest authorization
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Private JPEG stream}, '404': {description: Image unavailable}, '409': {description: Preparation pending}}
+  /guest/quote-requests/{request}/images/{image}:
+    delete:
+      summary: Remove an owned guest photo and cancel analyses based on its image set
+      security: [{guestQuoteCredential: []}]
+      responses: {'204': {description: Removed}, '404': {description: Image unavailable}, '409': {description: Inventory is locked}}
+  /guest/quote-requests/{request}/inventory-analyses:
+    post:
+      summary: Start an idempotent, budget-limited asynchronous recognition job
+      security: [{guestQuoteCredential: []}]
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      responses: {'202': {description: Analysis accepted or reusable result returned}, '422': {description: Images not prepared or budget unavailable}}
+  /guest/quote-requests/{request}/inventory-analyses/{analysis}:
+    get:
+      summary: Read analysis status and editable recognition suggestions
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Analysis status and suggestions}, '404': {description: Analysis unavailable}}
+  /guest/quote-requests/{request}/inventory-analyses/{analysis}/suggestions/{suggestion}:
+    patch:
+      summary: Edit a description, count, duplicate decision, catalogue match, or customer measurements
+      security: [{guestQuoteCredential: []}]
+      requestBody: {$ref: '#/components/requestBodies/InventorySuggestionEdit'}
+      responses: {'200': {description: Suggestion updated}, '422': {description: Invalid edit}}
+  /guest/quote-requests/{request}/inventory-analyses/{analysis}/confirm:
+    post:
+      summary: Confirm reviewed suggestions into request inventory
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Confirmed request inventory}, '409': {description: Inventory locked}, '422': {description: Duplicate or required review unresolved}}
+  /quote-requests/{request}/images:
+    get:
+      summary: List private image metadata for the authenticated customer who owns the request
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private image metadata}}
+    post:
+      summary: Upload a private image for an authenticated customer's request
+      security: [{cookieSession: []}]
+      requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [image], properties: {image: {type: string, format: binary}}}}}}
+      responses: {'201': {description: Photograph accepted}, '403': {description: Not the request owner}}
+  /quote-requests/{request}:
+    get:
+      summary: Read the signed-in customer's own request and current inventory
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Owned request with inventory}, '404': {description: Request not owned by this customer}}
+  /quote-requests/{request}/images/{image}/preview:
+    get:
+      summary: Stream an authorized customer's prepared JPEG preview
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private JPEG stream}, '404': {description: Image unavailable}}
+  /quote-requests/{request}/images/{image}:
+    delete:
+      summary: Remove an authorized customer's photo before quotation generation
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Removed}, '409': {description: Inventory locked}}
+  /quote-requests/{request}/inventory-analyses:
+    post:
+      summary: Start recognition for an owned authenticated customer request
+      security: [{cookieSession: []}]
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      responses: {'202': {description: Analysis accepted}}
+  /quote-requests/{request}/inventory-analyses/{analysis}:
+    get:
+      summary: Read an authorized customer's analysis and suggestions
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Analysis state}}
+  /quote-requests/{request}/inventory-analyses/{analysis}/suggestions/{suggestion}:
+    patch:
+      summary: Edit a customer suggestion, duplicate decision, or actual measurements
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/InventorySuggestionEdit'}
+      responses: {'200': {description: Suggestion updated}}
+  /quote-requests/{request}/inventory-analyses/{analysis}/confirm:
+    post:
+      summary: Confirm the customer's reviewed recognition suggestions
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Request inventory confirmed}}
+  /quote-requests/{request}/inventory-analyses/{analysis}/cancel:
+    post:
+      summary: Cancel an active customer recognition job
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Analysis cancelled}, '409': {description: Analysis is no longer active}}
+  /organisations/{organisation}/quote-requests/{quote}/images:
+    get:
+      summary: List private images for a provider request within the active tenant
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private image metadata}, '403': {description: Membership or permission required}}
+    post:
+      summary: Upload a provider-authorized quote-request image
+      security: [{cookieSession: []}]
+      requestBody: {required: true, content: {multipart/form-data: {schema: {type: object, required: [image], properties: {image: {type: string, format: binary}}}}}}
+      responses: {'201': {description: Photograph accepted}}
+  /organisations/{organisation}/quote-requests/{quote}/images/{image}/preview:
+    get:
+      summary: Stream an authorized provider's prepared JPEG preview
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private JPEG stream}, '403': {description: Tenant membership required}}
+  /organisations/{organisation}/quote-requests/{quote}/images/{image}:
+    delete:
+      summary: Remove an authorized provider's request image
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Removed}, '409': {description: Inventory locked}}
+  /organisations/{organisation}/quote-requests/{quote}/inventory-analyses:
+    post:
+      summary: Start or reuse a provider-authorized recognition job
+      security: [{cookieSession: []}]
+      parameters: [{name: Idempotency-Key, in: header, required: true, schema: {type: string, maxLength: 128}}]
+      responses: {'202': {description: Analysis accepted}}
+  /organisations/{organisation}/quote-requests/{quote}/inventory-analyses/{analysis}/retry:
+    post:
+      summary: Retry a failed recognition job with provider management permission
+      security: [{cookieSession: []}]
+      responses: {'202': {description: Retry queued}, '403': {description: Permission required}, '409': {description: Analysis not failed}}
+  /organisations/{organisation}/quote-requests/{quote}/inventory-analyses/{analysis}:
+    get:
+      summary: Read a tenant-scoped analysis and suggestions
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Analysis and suggestions}, '404': {description: Request unavailable}}
+  /organisations/{organisation}/quote-requests/{quote}/inventory-analyses/{analysis}/suggestions/{suggestion}:
+    patch:
+      summary: Correct a suggestion under provider review permission
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/InventorySuggestionEdit'}
+      responses: {'200': {description: Suggestion corrected}}
+  /organisations/{organisation}/quote-requests/{quote}/inventory-analyses/{analysis}/confirm:
+    post:
+      summary: Confirm provider-reviewed recognition suggestions
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Request inventory confirmed}}
+  /platform/intelligence/summary:
+    get:
+      summary: Read aggregate 30-day analysis, token, failure, and estimated-cost measures
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Aggregate measures only}, '403': {description: MFA or permission required}}
+  /platform/intelligence/organisations:
+    get:
+      summary: Read aggregate organisation usage and failure counts
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Aggregate tenant measures only}}
+  /platform/intelligence/catalogue-aliases:
+    get:
+      summary: List configured catalogue recognition aliases
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Alias list}}
+    post:
+      summary: Add a normalized catalogue alias
+      security: [{cookieSession: []}]
+      requestBody: {$ref: '#/components/requestBodies/InventoryAliasCreate'}
+      responses: {'201': {description: Alias created}, '422': {description: Duplicate or invalid alias}}
 components:
   securitySchemes:
     cookieSession:
@@ -812,6 +974,36 @@ components:
       bearerFormat: opaque
       description: Cryptographically random, request-specific credential returned once or sent by verification email. It is accepted only after contact verification and expires after 14 days; never place it in a URL.
   requestBodies:
+    InventorySuggestionEdit:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            properties:
+              label: {type: string, maxLength: 180}
+              quantity: {type: integer, minimum: 1, maximum: 10000}
+              include: {type: boolean}
+              duplicate_resolution: {type: string, enum: [distinct, same_item, exclude]}
+              catalogue_item_id: {type: [string, 'null']}
+              customer_measurements:
+                type: object
+                properties:
+                  length_mm: {type: [integer, 'null'], minimum: 1}
+                  width_mm: {type: [integer, 'null'], minimum: 1}
+                  height_mm: {type: [integer, 'null'], minimum: 1}
+                  weight_grams: {type: [integer, 'null'], minimum: 1}
+    InventoryAliasCreate:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [inventory_item_id, alias]
+            properties:
+              inventory_item_id: {type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$'}
+              alias: {type: string, minLength: 1, maxLength: 180}
     TransportService:
       content: {application/json: {schema: {type: object, properties: {code: {type: string}, name: {type: string}, description: {type: [string, 'null']}, is_active: {type: boolean}, display_order: {type: integer}}}}}
     VehicleType:

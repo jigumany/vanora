@@ -8,6 +8,8 @@ services:
       DB_DATABASE: vanora_e2e
       REDIS_PREFIX: vanora_e2e_
       HORIZON_PREFIX: 'vanora_e2e_horizon:'
+      INTELLIGENCE_PROVIDER: fake
+      INTELLIGENCE_FAKE_SCENARIO: success
       ROUTING_PROVIDER: fixture
       ROUTING_FIXTURES: '{"-2.703,53.763;-2.68,53.78":{"distance_metres":5000,"duration_seconds":1200}}'
   horizon:

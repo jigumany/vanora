@@ -34,6 +34,10 @@ try {
 
     Write-Host 'Native source ready; starting dependencies.'
     Invoke-Compose up --detach --wait --wait-timeout 180 postgres redis mailpit
+    # A new verification volume may briefly report healthy during the Postgres
+    # entrypoint's temporary initialization server. Wait for stable readiness
+    # before connecting to the dedicated test databases.
+    Invoke-Compose exec --no-TTY postgres sh -ec 'attempts=0; consecutive=0; while [ "$attempts" -lt 90 ] && [ "$consecutive" -lt 10 ]; do attempts=$((attempts + 1)); if pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then consecutive=$((consecutive + 1)); else consecutive=0; fi; sleep 1; done; [ "$consecutive" -eq 10 ]'
     foreach ($database in @('vanora_test', 'vanora_e2e')) {
         $query = "SELECT 1 FROM pg_database WHERE datname = '$database';"
         $exists = Invoke-Compose exec --no-TTY postgres sh -c 'exec psql -U "$POSTGRES_USER" -d postgres -tA -c "$1"' sh $query
@@ -43,7 +47,9 @@ try {
     }
     Invoke-Compose run --rm --no-deps --env DB_DATABASE=vanora_test api sh -ec 'php artisan migrate:fresh --force --seed && composer validate --strict && php artisan test --compact && vendor/bin/pint --test && vendor/bin/phpstan analyse --memory-limit=1G'
     Invoke-Compose run --rm --no-deps web sh -ec 'corepack enable && pnpm install --frozen-lockfile && pnpm typecheck && pnpm lint && pnpm test && pnpm build'
-    Invoke-Compose up --detach --force-recreate api nginx horizon scheduler web
+    # Wait for API and Nginx health before the browser starts. `service_started`
+    # dependencies alone allow Playwright to race cold Laravel startup.
+    Invoke-Compose up --detach --wait --wait-timeout 240 --force-recreate api nginx horizon scheduler web
     Invoke-Compose exec --no-TTY api php artisan migrate --force --seed
     Invoke-Compose exec --no-TTY api php tests/Support/seed-browser.php
     # Clear only the isolated E2E scheduler mutexes left by interrupted prior runs.

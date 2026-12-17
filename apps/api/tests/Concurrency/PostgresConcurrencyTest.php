@@ -9,6 +9,7 @@ use App\Models\AccessRole;
 use App\Models\Organisation;
 use App\Models\OrganisationMembership;
 use App\Models\QuoteRequest;
+use App\Models\QuoteRequestImage;
 use App\Models\TransportService;
 use App\Models\User;
 use App\Models\Vehicle;
@@ -98,6 +99,34 @@ it('claims an outbox event only once when independent relay processes run concur
     $results = waitForChildren([concurrencyWorker(['relay']), concurrencyWorker(['relay'])]);
     expect(collect($results)->every(fn ($result) => $result->successful()))->toBeTrue()
         ->and((int) DB::table('outbox_events')->where('id', $eventId)->value('attempts'))->toBe(1, collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"));
+});
+
+it('enforces one monthly organisation analysis budget across concurrent PostgreSQL processes', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $owner = User::factory()->create(['email_verified_at' => now()]);
+    $organisation = app(RegisterOrganisation::class)->handle($owner,
+        ['name' => 'Recognition Budget Concurrency', 'slug' => 'recognition-budget-concurrency', 'type' => 'transport_company'], null);
+    $service = TransportService::factory()->create();
+    $quotes = [];
+    foreach (['budget-one@example.test', 'budget-two@example.test'] as $email) {
+        $quote = QuoteRequest::query()->create(['provider_organisation_id' => $organisation->getKey(), 'contact_name' => 'Customer',
+            'contact_email' => $email, 'channel' => 'direct', 'transport_service_id' => $service->getKey(),
+            'journey' => [], 'collection_access' => [], 'delivery_access' => [], 'status' => 'submitted', 'contact_verified_at' => now()]);
+        QuoteRequestImage::query()->create(['provider_organisation_id' => $organisation->getKey(), 'quote_request_id' => $quote->getKey(),
+            'disk' => 'intelligence', 'prepared_storage_key' => 'prepared/fixture.jpg', 'mime_type' => 'image/jpeg',
+            'file_size_bytes' => 100, 'content_sha256' => hash('sha256', $email), 'processing_status' => 'ready',
+            'security_status' => 'safe_reencoded', 'prepared_retention_expires_at' => now()->addDays(90)]);
+        $quotes[] = $quote;
+    }
+    $environment = ['INTELLIGENCE_ORG_MONTHLY_ANALYSIS_LIMIT' => '1', 'INTELLIGENCE_PROVIDER' => 'fake'];
+    $processes = [
+        concurrencyWorker(['inventory-analysis-start', (string) $quotes[0]->getKey(), 'one'], $environment),
+        concurrencyWorker(['inventory-analysis-start', (string) $quotes[1]->getKey(), 'two'], $environment),
+    ];
+    $results = waitForChildren($processes);
+    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1)
+        ->and((int) DB::table('inventory_analysis_budgets')->where('scope_type', 'organisation')
+            ->where('scope_key', (string) $organisation->getKey())->value('analysis_count'))->toBe(1);
 });
 
 it('accepts the same issued quotation idempotently across independent PostgreSQL processes', function (): void {

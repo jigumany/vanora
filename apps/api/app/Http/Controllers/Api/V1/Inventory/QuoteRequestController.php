@@ -65,7 +65,7 @@ final class QuoteRequestController
             'collection_access.unknown' => ['sometimes', 'boolean'], 'delivery_access.unknown' => ['sometimes', 'boolean'],
             'collection_access.difficult_access' => ['sometimes', 'boolean'], 'delivery_access.difficult_access' => ['sometimes', 'boolean'],
             'collection_access.customer_loading_assistance' => ['sometimes', 'boolean'], 'delivery_access.customer_loading_assistance' => ['sometimes', 'boolean'],
-            'items' => ['required', 'array', 'min:1', 'max:200'],
+            'items' => ['sometimes', 'array', 'max:200'],
             'items.*' => ['array:item_id,variant_id,source,name,quantity,length_mm,width_mm,height_mm,weight_grams,fragile,requires_disassembly,stackable,restricted_goods,prohibited_goods,contains_prohibited_goods,measurement_source,handling_requirements,inventory_item_id,inventory_variant_id,manual_review_required'],
             'items.*.item_id' => ['nullable', 'string', 'size:26'],
             'items.*.variant_id' => ['nullable', 'string', 'size:26'], 'items.*.source' => ['required', 'in:standard,customer,operator'],
@@ -87,6 +87,7 @@ final class QuoteRequestController
             'contact_name', 'contact_email', 'contact_phone', 'channel', 'transport_service_id', 'journey',
             'preferred_date', 'preferred_time_window', 'instructions', 'collection_access', 'delivery_access', 'items',
         ], '');
+        $data['items'] ??= [];
         foreach (['collection', 'delivery'] as $point) {
             $this->assertOnlyAllowedKeys($request, ['postcode', 'address_line_1', 'longitude', 'latitude'], "journey.$point");
         }

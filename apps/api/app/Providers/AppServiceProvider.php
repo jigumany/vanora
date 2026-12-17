@@ -2,6 +2,9 @@
 
 namespace App\Providers;
 
+use App\Domains\Intelligence\Contracts\InventoryVisionProvider;
+use App\Domains\Intelligence\Providers\FakeInventoryVisionProvider;
+use App\Domains\Intelligence\Providers\OpenAiInventoryVisionProvider;
 use App\Domains\Routing\ConfiguredFixtureRoutingProvider;
 use App\Domains\Routing\MapboxRoutingProvider;
 use App\Domains\Routing\RoutingProvider;
@@ -29,6 +32,13 @@ class AppServiceProvider extends ServiceProvider
                 ? new UnconfiguredRoutingProvider
                 : new ConfiguredFixtureRoutingProvider(is_array(config('routing.fixtures')) ? config('routing.fixtures') : []),
             default => new UnconfiguredRoutingProvider,
+        });
+        $this->app->bind(InventoryVisionProvider::class, fn (): InventoryVisionProvider => match (config('intelligence.provider')) {
+            'openai' => new OpenAiInventoryVisionProvider,
+            'fake' => app()->environment('production')
+                ? throw new \LogicException('The deterministic inventory provider cannot run in production.')
+                : new FakeInventoryVisionProvider,
+            default => throw new \LogicException('An unsupported inventory recognition provider is configured.'),
         });
         // Authentication is exposed only through the versioned, guarded API.
         Fortify::ignoreRoutes();

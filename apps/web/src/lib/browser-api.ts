@@ -28,3 +28,21 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }
+
+export async function apiBlob(path: string, headers: HeadersInit = {}, signal?: AbortSignal): Promise<Blob> {
+  const requestHeaders = new Headers(headers);
+  requestHeaders.set('Accept', 'image/jpeg');
+  const response = await fetch(`${apiUrl}${path}`, {
+    headers: requestHeaders,
+    credentials: 'include',
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({ message: 'The private image preview is unavailable.' }))) as ApiError;
+    throw new Error(error.message);
+  }
+  if (response.headers.get('X-Content-Type-Options') !== 'nosniff' || response.headers.get('Content-Type') !== 'image/jpeg') {
+    throw new Error('The private preview did not return a safe JPEG image.');
+  }
+  return response.blob();
+}

@@ -103,13 +103,7 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await guest.getByLabel('Delivery longitude (WGS84)').fill('-2.680');
     await guest.getByLabel('Delivery latitude (WGS84)').fill('53.780');
     await guest.getByLabel('Enabled transport service').selectOption(service.id);
-    await guest.locator('input[name="item_name_0"]').fill('Custom bookcase');
-    await guest.locator('input[name="quantity_0"]').fill('1');
-    await guest.locator('input[name="length_mm_0"]').fill('1200');
-    await guest.locator('input[name="width_mm_0"]').fill('500');
-    await guest.locator('input[name="height_mm_0"]').fill('600');
-    await guest.locator('input[name="weight_grams_0"]').fill('30000');
-    await guest.locator('select[name="stackable_0"]').selectOption('true');
+    await guest.getByRole('button', { name: 'Continue with photos' }).click();
     const requestResponse = guest.waitForResponse(response => response.url().endsWith('/api/v1/quote-requests') && response.request().method() === 'POST');
     await guest.getByRole('button', { name: 'Send quotation request' }).click();
     const requestId = (await (await requestResponse).json()).data.id as string;
@@ -119,10 +113,26 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await guest.getByRole('button', { name: 'Verify email' }).click();
     await expect(guest.getByRole('status')).toContainText('Email verified');
     expect(guest.url()).not.toContain('credential=');
+    const recognition = guest.getByRole('region', { name: 'Photo inventory recognition' });
+    await recognition.locator('input[name="photos"]').setInputFiles('e2e/fixtures/sofa.png');
+    await recognition.getByLabel('I agree to use photo recognition for this request.').check();
+    await recognition.getByRole('button', { name: 'Upload photos' }).click();
+    await expect(recognition.getByRole('status')).toContainText('Photos uploaded');
+    // Exercise the actual guest-authorized component request. The generic test
+    // API helper intentionally has no access to the in-memory guest credential.
+    await expect(recognition.getByRole('list', { name: 'Uploaded photos' }))
+      .toContainText('sofa.png · ready', { timeout: 120_000 });
+    await recognition.getByRole('button', { name: 'Recognize items' }).click();
+    await expect(recognition.getByRole('heading', { name: 'Analysis: requires review' })).toBeVisible();
+    await recognition.getByRole('group', { name: 'Actual measurements, if known' }).getByLabel('length mm').fill('2100');
+    await recognition.getByRole('button', { name: 'Save item review' }).click();
+    await recognition.getByRole('button', { name: 'Confirm reviewed inventory' }).click();
+    await expect(recognition.getByRole('status')).toContainText('confirmed');
 
     await page.goto('/app');
     await page.getByLabel('Selected organisation').selectOption(organisationId);
     await page.getByRole('button', { name: 'Review request' }).click();
+    await expect(page.getByText('sofa.png')).toBeVisible();
     await page.getByRole('button', { name: 'Confirm reviewed inventory' }).click();
     await page.getByRole('button', { name: 'Create quotation' }).click();
     await expect(page.getByText('Quotation draft created from a stable inventory snapshot.')).toBeVisible();
@@ -148,10 +158,10 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await guest.getByRole('button', { name: 'Refresh', exact: true }).click();
     await expect(guest.getByRole('button', { name: 'Accept quotation', exact: true })).toBeVisible();
     await guest.getByRole('button', { name: 'Accept quotation', exact: true }).click();
-    await expect(guest.getByRole('status')).toContainText('does not create a booking or payment');
+    await expect(guest.getByText(/Acceptance does not create a booking or payment/)).toBeVisible();
     await expect(guest.getByRole('button', { name: 'Create booking', exact: true })).toBeVisible();
     await guest.getByRole('button', { name: 'Create booking', exact: true }).click();
-    await expect(guest.getByRole('status')).toContainText('awaiting provider schedule confirmation');
+    await expect(guest.getByText(/awaiting provider schedule confirmation/)).toBeVisible();
 
     await page.goto('/app');
     await page.getByLabel('Selected organisation').selectOption(organisationId);

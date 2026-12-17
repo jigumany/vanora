@@ -45,6 +45,14 @@ return [
             'throw' => true,
         ],
 
+        'intelligence' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/intelligence'),
+            'visibility' => 'private',
+            'serve' => false,
+            'throw' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),
