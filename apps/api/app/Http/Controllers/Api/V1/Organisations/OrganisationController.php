@@ -7,6 +7,7 @@ use App\Domains\Organisations\Actions\ManageMembership;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
 use App\Domains\Organisations\Actions\TransferOrganisationOwnership;
 use App\Domains\Organisations\Actions\UpdateOrganisationProfile;
+use App\Domains\Websites\InvalidateWebsiteCache;
 use App\Enums\UserStatus;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
@@ -50,17 +51,18 @@ class OrganisationController extends Controller
         return new OrganisationResource($context->organisation);
     }
 
-    public function update(UpdateOrganisationRequest $request, UpdateOrganisationProfile $update): OrganisationResource
+    public function update(UpdateOrganisationRequest $request, UpdateOrganisationProfile $update, InvalidateWebsiteCache $websiteCache): OrganisationResource
     {
         /** @var TenantContext $context */
         $context = $request->attributes->get(TenantContext::class);
         Gate::authorize('update', [$context->organisation, $context->membership]);
         $organisation = $update->handle($context->organisation, $context->user, $request->validated(), $request->attributes->get('request_id'));
+        $websiteCache->handle((int) $organisation->getKey());
 
         return new OrganisationResource($organisation);
     }
 
-    public function submit(Request $request): JsonResponse
+    public function submit(Request $request, InvalidateWebsiteCache $websiteCache): JsonResponse
     {
         /** @var TenantContext $context */
         $context = $request->attributes->get(TenantContext::class);
@@ -85,6 +87,7 @@ class OrganisationController extends Controller
                 'recorded_at' => now(),
             ]);
         });
+        $websiteCache->handle((int) $context->organisation->getKey());
 
         return response()->json(['status' => 'submitted']);
     }

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Fleet;
 
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Websites\InvalidateWebsiteCache;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Fleet\VehicleRequest;
 use App\Http\Resources\Fleet\VehicleResource;
@@ -67,6 +68,7 @@ class VehicleController extends Controller
 
             return $this->query($context)->where('vehicles.id', $entry->getKey())->firstOrFail();
         });
+        app(InvalidateWebsiteCache::class)->handle((int) $context->organisation->getKey());
 
         return new VehicleResource($entry);
     }
@@ -112,6 +114,15 @@ class VehicleController extends Controller
             if (($data['capacity_verified'] ?? $vehicle->capacity_verified ?? false) && collect(['internal_length_mm', 'internal_width_mm', 'internal_height_mm', 'usable_payload_grams'])->contains(fn (string $field): bool => ! $capacityValue($field))) {
                 throw ValidationException::withMessages(['capacity_verified' => 'Record actual internal dimensions and usable payload before verifying capacity.']);
             }
+            $websiteVisible = $data['website_visible'] ?? $vehicle->website_visible ?? false;
+            $willBeActive = $data['status'] ?? $vehicle->status ?? 'draft';
+            $capacityVerified = $data['capacity_verified'] ?? $vehicle->capacity_verified ?? false;
+            if ($websiteVisible && ($willBeActive !== 'active' || ! $capacityVerified)) {
+                if (($data['website_visible'] ?? false) === true) {
+                    throw ValidationException::withMessages(['website_visible' => 'Only active vehicles with verified capacity can be shown on the public website.']);
+                }
+                $data['website_visible'] = false;
+            }
             if ($vehicle->exists && $vehicle->status === 'retired' && ($data['status'] ?? 'retired') !== 'retired') {
                 throw ValidationException::withMessages(['status' => 'A retired vehicle cannot be reactivated.']);
             }
@@ -141,6 +152,7 @@ class VehicleController extends Controller
 
             return $this->query($context)->where('vehicles.id', $vehicle->getKey())->firstOrFail();
         });
+        app(InvalidateWebsiteCache::class)->handle((int) $request->attributes->get(TenantContext::class)->organisation->getKey());
 
         return (new VehicleResource($entry))->response()->setStatusCode($publicId === null ? 201 : 200);
     }

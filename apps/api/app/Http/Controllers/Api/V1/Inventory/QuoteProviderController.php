@@ -12,7 +12,7 @@ final class QuoteProviderController
     {
         $search = $request->validate(['search' => ['required', 'string', 'min:2', 'max:100']])['search'];
         $query = Organisation::query()->where('status', 'active')->where('verification_status', 'approved')->whereHas('services', fn ($services) => $services
-            ->where('is_enabled', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true)));
+            ->where('is_enabled', true)->where('website_visible', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true)));
         if (preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/i', $search) === 1) {
             $query->where('public_id', strtoupper($search));
         } else {
@@ -20,6 +20,7 @@ final class QuoteProviderController
             $query->where('name', 'ilike', $term);
         }
         $providers = $query->with(['services' => fn ($services) => $services->where('is_enabled', true)
+            ->where('website_visible', true)
             ->whereHas('transportService', fn ($transport) => $transport->where('is_active', true))->with('transportService')])
             ->orderBy('name')->limit(20)->get();
 
@@ -30,8 +31,8 @@ final class QuoteProviderController
     public function show(string $provider): JsonResponse
     {
         $organisation = Organisation::query()->where('public_id', $provider)->where('status', 'active')->where('verification_status', 'approved')
-            ->whereHas('services', fn ($services) => $services->where('is_enabled', true))
-            ->with(['services' => fn ($services) => $services->where('is_enabled', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true))->with('transportService')])
+            ->whereHas('services', fn ($services) => $services->where('is_enabled', true)->where('website_visible', true))
+            ->with(['services' => fn ($services) => $services->where('is_enabled', true)->where('website_visible', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true))->with('transportService')])
             ->firstOrFail();
 
         return response()->json(['data' => $this->present($organisation)])->header('Cache-Control', 'public, max-age=60');

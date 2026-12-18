@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Bookings\Cancellation\BookingCancellationControl
 use App\Http\Controllers\Api\V1\Bookings\Changes\BookingChangeOrderController;
 use App\Http\Controllers\Api\V1\Bookings\Scheduling\BookingScheduleChangeController;
 use App\Http\Controllers\Api\V1\Dispatch\DispatchController;
+use App\Http\Controllers\Api\V1\Documents\CustomerDocumentController;
 use App\Http\Controllers\Api\V1\Reservations\BookingReservationController;
 use App\Http\Middleware\ResolveGuestQuoteRequest;
 use Illuminate\Support\Facades\Route;
@@ -14,6 +15,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'verified'])->group(functio
     Route::get('/bookings', [BookingController::class, 'customerIndex']);
     Route::get('/customer/bookings', [BookingController::class, 'customerIndex']);
     Route::get('/bookings/{booking}', [BookingController::class, 'customerShow']);
+    Route::get('/bookings/{booking}/document', [CustomerDocumentController::class, 'bookingSummary'])->middleware('throttle:30,1,customer-document-download');
+    Route::get('/bookings/{booking}/receipts/{entry}', [CustomerDocumentController::class, 'receipt'])->middleware('throttle:30,1,customer-receipt-download');
     Route::post('/bookings/{booking}/change-orders/{changeOrder}/accept', [BookingChangeOrderController::class, 'accept'])->middleware('throttle:10,1,booking-change-accept');
     Route::post('/bookings/{booking}/cancel', [BookingCancellationController::class, 'customer'])->middleware('throttle:5,1,booking-cancel');
     Route::post('/bookings/{booking}/schedule-requests', [BookingScheduleChangeController::class, 'customerRequest'])->middleware('throttle:5,1,booking-reschedule-request');
@@ -48,6 +51,10 @@ Route::post('/guest/quote-requests/{request}/quotations/{quotation}/booking', [B
     ->middleware([ResolveGuestQuoteRequest::class, 'throttle:3,1,guest-booking-create']);
 Route::get('/guest/quote-requests/{request}/booking', [BookingController::class, 'guestShow'])
     ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-booking-access']);
+Route::get('/guest/quote-requests/{request}/bookings/{booking}/document', [CustomerDocumentController::class, 'guestBookingSummary'])
+    ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-document-download']);
+Route::get('/guest/quote-requests/{request}/bookings/{booking}/receipts/{entry}', [CustomerDocumentController::class, 'guestReceipt'])
+    ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-receipt-download']);
 Route::post('/guest/quote-requests/{request}/bookings/{booking}/change-orders/{changeOrder}/accept', [BookingChangeOrderController::class, 'acceptGuest'])
     ->middleware([ResolveGuestQuoteRequest::class, 'throttle:5,1,guest-booking-change-accept']);
 Route::post('/guest/quote-requests/{request}/bookings/{booking}/cancel', [BookingCancellationController::class, 'guest'])

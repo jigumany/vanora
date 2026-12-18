@@ -961,6 +961,104 @@ paths:
       security: [{cookieSession: []}]
       requestBody: {$ref: '#/components/requestBodies/InventoryAliasCreate'}
       responses: {'201': {description: Alias created}, '422': {description: Duplicate or invalid alias}}
+  /public/websites/resolve:
+    get:
+      summary: Resolve a published website by exact verified hostname or configured local preview alias
+      parameters: [{name: hostname, in: query, required: true, schema: {type: string, maxLength: 253}}]
+      responses: {'200': {description: Public tenant website, enabled services, active named service-area labels (maximum 20), approved media and fleet categories with tenant-authored public capacity guidance; private postcode rules, geometry and vehicle identifiers are omitted}, '404': {description: Unknown, unpublished or unverified hostname}}
+  /public/websites/{hostname}/availability/check:
+    post:
+      summary: Check whether an active authorised verified driver and active vehicle pair is available for a requested window
+      parameters: [{name: hostname, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [starts_at, ends_at], properties: {starts_at: {type: string, format: date-time}, ends_at: {type: string, format: date-time}}}}}}
+      responses: {'200': {description: Availability for request only; never creates a reservation}, '404': {description: Host is not published}, '422': {description: Invalid or overlong window}}
+  /public/websites/{hostname}/coverage/check:
+    post:
+      summary: Check configured postcode patterns; geographic radius/polygon matches require location or operator review
+      parameters: [{name: hostname, in: path, required: true, schema: {type: string}}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, required: [collection_postcode, delivery_postcode], properties: {collection_postcode: {type: string}, delivery_postcode: {type: string}}}}}}
+      responses: {'200': {description: Separate collection and delivery status, with no reservation}, '404': {description: Host is not published}, '422': {description: Invalid UK postcode}}
+  /organisations/{organisation}/website:
+    get:
+      summary: Read membership-scoped website settings, domains and media
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Tenant website management state}, '403': {description: Website permission required}}
+    patch:
+      summary: Save tenant website content and select a supported accessible palette
+      security: [{cookieSession: []}]
+      requestBody: {required: true, content: {application/json: {schema: {type: object, properties: {brand_name: {type: [string, 'null'], maxLength: 160}, service_area_label: {type: [string, 'null']}, tagline: {type: [string, 'null']}, headline: {type: [string, 'null']}, supporting_text: {type: [string, 'null'], maxLength: 500}, brand_palette: {type: string, enum: [mva_blue_lime, forest_sun, berry_ice, royal_sky]}, contact_email: {type: [string, 'null'], format: email}, contact_phone: {type: [string, 'null']}, whatsapp_phone: {type: [string, 'null']}, business_address: {type: [string, 'null'], maxLength: 1000}, opening_hours: {type: [array, 'null'], items: {type: string, maxLength: 120}}, social_links: {type: [object, 'null'], additionalProperties: {type: string, format: uri}}, google_business_profile_url: {type: [string, 'null'], format: uri}, meta_description: {type: [string, 'null'], maxLength: 320}, about_content: {type: [string, 'null']}, privacy_content: {type: [string, 'null']}, terms_content: {type: [string, 'null']}, status: {type: string, enum: [draft, published]}}}}}}
+      responses: {'200': {description: Website settings saved and tenant host caches invalidated}, '422': {description: Invalid content}}
+  /organisations/{organisation}/website/domains:
+    post:
+      summary: Register a domain and return a one-time DNS TXT ownership verification value
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Domain awaiting DNS verification}, '403': {description: Website permission required}}
+  /organisations/{organisation}/website/domains/{hostname}/verify:
+    post:
+      summary: Verify a tenant domain using the exact configured DNS TXT token
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Ownership verified}, '403': {description: Website permission required}, '404': {description: Domain does not belong to this tenant}, '422': {description: DNS proof not found}}
+  /organisations/{organisation}/website/domains/{hostname}:
+    delete:
+      summary: Remove a tenant-owned verified domain
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Domain removed and host cache cleared}, '404': {description: Domain does not belong to this tenant}}
+  /organisations/{organisation}/website/media:
+    get:
+      summary: List tenant-owned website media metadata
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private management media list}}
+    post:
+      summary: Validate, decode, strip metadata, resize and store a private website image derivative
+      security: [{cookieSession: []}]
+      responses: {'201': {description: Quarantined media record}, '422': {description: Invalid file or production scanner lockout}}
+  /organisations/{organisation}/website/media/{media}/preview:
+    get:
+      summary: Read a tenant-scoped private website media preview
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private WebP derivative}, '404': {description: Media does not belong to this tenant}}
+  /organisations/{organisation}/website/media/{media}/approve:
+    post:
+      summary: Approve a normalized image for local public website display; production approval remains scanner-locked
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Approved for local display}, '403': {description: Website permission required}, '404': {description: Media does not belong to this tenant}, '503': {description: Production malware-scanning lockout}}
+  /organisations/{organisation}/website/media/{media}:
+    delete:
+      summary: Delete tenant-owned website media and its private derivative
+      security: [{cookieSession: []}]
+      responses: {'204': {description: Media deleted and host cache cleared}, '404': {description: Media does not belong to this tenant}, '409': {description: A published reference requires an approved replacement}}
+  /public/websites/{hostname}/media/{media}:
+    get:
+      summary: Serve an approved image only on its exact published tenant host
+      parameters: [{name: hostname, in: path, required: true, schema: {type: string}}, {name: media, in: path, required: true, schema: {type: string}}]
+      responses: {'200': {description: Approved public webp image}, '404': {description: Host or approved image not found}}
+  /customer/quotations:
+    get:
+      summary: List quotations linked to the authenticated customer account across providers
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Customer-owned quotation details and public calculation summaries}}
+  /quotations/{quotation}/document:
+    get:
+      summary: Download an authorized immutable quotation revision PDF
+      security: [{cookieSession: []}]
+      parameters: [{name: revision, in: query, required: false, schema: {type: integer, minimum: 1}}]
+      responses: {'200': {description: Private no-store PDF}, '404': {description: Revision is unavailable to this customer}}
+  /bookings/{booking}/document:
+    get:
+      summary: Download an authorized customer booking summary PDF
+      security: [{cookieSession: []}]
+      responses: {'200': {description: Private no-store PDF}, '404': {description: Booking is not owned by this customer}}
+  /guest/quote-requests/{request}/quotations/{quotation}/document:
+    get:
+      summary: Download an authorized verified guest quotation revision PDF
+      security: [{guestQuoteCredential: []}]
+      parameters: [{name: revision, in: query, required: false, schema: {type: integer, minimum: 1}}]
+      responses: {'200': {description: Private no-store PDF}, '404': {description: Request or revision is unavailable}}
+  /guest/quote-requests/{request}/bookings/{booking}/document:
+    get:
+      summary: Download the booking summary for the verified guest's own booking
+      security: [{guestQuoteCredential: []}]
+      responses: {'200': {description: Private no-store PDF}, '404': {description: Booking is unavailable}}
 components:
   securitySchemes:
     cookieSession:
@@ -1011,7 +1109,7 @@ components:
     EquipmentType:
       content: {application/json: {schema: {type: object, properties: {code: {type: string}, name: {type: string}, description: {type: [string, 'null']}, is_active: {type: boolean}}}}}
     OrganisationService:
-      content: {application/json: {schema: {type: object, properties: {service_id: {type: string}, is_enabled: {type: boolean}, public_description: {type: [string, 'null']}, minimum_notice_minutes: {type: integer}, maximum_advance_days: {type: [integer, 'null']}, minimum_crew_size: {type: integer}, same_day_accepted: {type: boolean}, additional_labour_available: {type: boolean}, manual_review_required: {type: boolean}, vehicle_type_ids: {type: array, items: {type: string}}}}}}
+      content: {application/json: {schema: {type: object, properties: {service_id: {type: string}, is_enabled: {type: boolean}, website_visible: {type: boolean}, website_title: {type: [string, 'null'], maxLength: 160}, website_display_order: {type: integer, minimum: 0, maximum: 1000}, public_description: {type: [string, 'null']}, minimum_notice_minutes: {type: integer}, maximum_advance_days: {type: [integer, 'null']}, minimum_crew_size: {type: integer}, same_day_accepted: {type: boolean}, additional_labour_available: {type: boolean}, manual_review_required: {type: boolean}, vehicle_type_ids: {type: array, items: {type: string}}, vehicle_type_cards: {type: array, maxItems: 100, items: {type: object, required: [id], properties: {id: {type: string}, title: {type: [string, 'null'], maxLength: 160}, capacity_label: {type: [string, 'null'], maxLength: 160}, description: {type: [string, 'null'], maxLength: 2000}, equipment: {type: array, maxItems: 12, items: {type: string, maxLength: 80}}, display_order: {type: integer, minimum: 0, maximum: 1000}}}}}}}}}
     Depot:
       content: {application/json: {schema: {type: object, properties: {name: {type: string}, address_line_1: {type: string}, city: {type: string}, postcode: {type: string}, longitude: {type: [number, 'null']}, latitude: {type: [number, 'null']}, status: {type: string, enum: [active, inactive]}, is_primary: {type: boolean}}}}}
     ServiceArea:

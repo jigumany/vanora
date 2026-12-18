@@ -12,6 +12,8 @@
 | `organisation.settings.view/update` | yes / yes | yes / no | view | no | view | view |
 | `organisation.audit.view` | yes | yes | no | no | no | no |
 | `organisation.verification.submit` | yes | yes | no | no | no | no |
+| `organisation.website.view` | yes | yes | no | no | no | no |
+| `organisation.website.update` | yes | yes | no | no | no | no |
 | `organisation.services.view/manage` | yes / yes | yes / yes | view | no | no | view |
 | `organisation.depots.view/manage` | yes / yes | yes / yes | view | no | no | view |
 | `organisation.service-areas.view/manage` | yes / yes | yes / yes | view | no | no | view |
@@ -58,3 +60,13 @@ Customers use their own verified identity or a request-specific email-verified g
 | View/record financial entries | `organisation.payments.view` / `organisation.payments.manage` | Provider booking; no customer or driver financial access |
 | Customer booking access | Authenticated customer ownership or verified guest quote credential | Own accepted quotation request and resulting booking |
 | Driver job and milestones | Active, assigned, driving-verified workforce membership | Current allocation only; minimum stop/contact details |
+
+## Phase 07 public website
+
+| Capability | Permission or relationship | Scope |
+| --- | --- | --- |
+| View website settings and private media preview | `organisation.website.view` | Active membership, current organisation; media ownership constrained by organisation ID |
+| Edit website settings, manage domains and media | `organisation.website.update` | Active membership, current organisation; every update is audited |
+| Configure public service card description and visibility | `organisation.services.manage` plus website permission | Existing tenant service record; does not change operational eligibility or pricing |
+| Public website content | Exact verified hostname or exact non-production preview mapping | Active/approved published organisation only; no private tenant IDs in request-selected resolution |
+| Public image | Current published host plus approved organization-owned media | Approved marketing media only; customer quote photos and compliance files remain private |

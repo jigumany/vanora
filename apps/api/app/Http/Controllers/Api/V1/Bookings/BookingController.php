@@ -44,14 +44,14 @@ class BookingController extends Controller
     {
         $quoteRequest = $request->attributes->get(QuoteRequest::class);
         abort_unless($quoteRequest instanceof QuoteRequest && $quoteRequest->public_id === $requestId, 404);
-        $entry = Booking::query()->where('quote_request_id', $quoteRequest->getKey())->whereNull('customer_user_id')->with(['stops'])->firstOrFail();
+        $entry = Booking::query()->where('quote_request_id', $quoteRequest->getKey())->whereNull('customer_user_id')->with(['stops', 'contacts', 'provider', 'fulfilmentEvents'])->firstOrFail();
 
         return response()->json(['data' => $this->customerView($entry) + ['change_orders' => $this->customerChangeOrders(DB::table('booking_change_orders')->where('booking_id', $entry->getKey())->whereIn('status', ['issued', 'accepted'])->orderBy('revision')->get())]])->header('Cache-Control', 'private, no-store')->header('Referrer-Policy', 'no-referrer');
     }
 
     public function customerIndex(Request $request): JsonResponse
     {
-        $rows = Booking::query()->where('customer_user_id', $request->user()->getKey())->with(['stops', 'contacts'])->orderByDesc('created_at')->paginate(20);
+        $rows = Booking::query()->where('customer_user_id', $request->user()->getKey())->with(['stops', 'contacts', 'provider', 'fulfilmentEvents'])->orderByDesc('created_at')->paginate(20);
 
         $changeOrders = DB::table('booking_change_orders')->whereIn('booking_id', $rows->getCollection()->pluck('id'))->whereIn('status', ['issued', 'accepted'])->orderBy('revision')->get()->groupBy('booking_id');
 
@@ -60,7 +60,7 @@ class BookingController extends Controller
 
     public function customerShow(Request $request, string $booking): JsonResponse
     {
-        $entry = Booking::query()->where('public_id', $booking)->where('customer_user_id', $request->user()->getKey())->with(['stops', 'contacts'])->firstOrFail();
+        $entry = Booking::query()->where('public_id', $booking)->where('customer_user_id', $request->user()->getKey())->with(['stops', 'contacts', 'provider', 'fulfilmentEvents'])->firstOrFail();
 
         return response()->json(['data' => $this->customerView($entry) + ['change_orders' => $this->customerChangeOrders(DB::table('booking_change_orders')->where('booking_id', $entry->getKey())->whereIn('status', ['issued', 'accepted'])->orderBy('revision')->get())]])->header('Cache-Control', 'private, no-store');
     }
@@ -123,11 +123,23 @@ class BookingController extends Controller
     /** @return array<string,mixed> */
     private function customerView(Booking $booking): array
     {
-        return ['id' => $booking->public_id, 'reference' => $booking->booking_reference, 'status' => $booking->status, 'fulfilment_status' => $booking->fulfilment_status, 'payment_status' => $booking->payment_status, 'currency' => $booking->currency, 'total_minor' => $booking->current_total_minor, 'original_total_minor' => $booking->total_minor, 'timezone' => $booking->snapshot['provider']['timezone'] ?? 'Europe/London', 'requested_start' => $booking->requested_start_at, 'requested_end' => $booking->requested_end_at, 'confirmed_start' => $booking->confirmed_start_at, 'confirmed_end' => $booking->confirmed_end_at, 'estimated_delivery_start' => $booking->estimated_delivery_start_at, 'estimated_delivery_end' => $booking->estimated_delivery_end_at, 'actual_collection_at' => $booking->actual_collection_at, 'actual_delivery_at' => $booking->actual_delivery_at, 'stops' => $booking->stops->map(function ($stop) use ($booking): array {
-            $contact = $booking->contacts->firstWhere('role', $stop->type);
+        $receipts = DB::table('booking_financial_entries')->where('organisation_id', $booking->provider_organisation_id)->where('booking_id', $booking->getKey())
+            ->where('kind', 'payment')->where('status', 'confirmed')->orderBy('occurred_at')->get(['public_id as id', 'amount_minor', 'currency', 'occurred_at']);
+        $milestones = [['status' => 'booking_requested', 'occurred_at' => $booking->created_at]];
+        if ($booking->confirmed_at !== null) {
+            $milestones[] = ['status' => 'booking_confirmed', 'occurred_at' => $booking->confirmed_at];
+        }
+        foreach ($booking->fulfilmentEvents as $event) {
+            $milestones[] = ['status' => $event->event_type, 'occurred_at' => $event->occurred_at];
+        }
+        usort($milestones, fn (array $left, array $right): int => strtotime((string) $left['occurred_at']) <=> strtotime((string) $right['occurred_at']));
 
-            return ['type' => $stop->type, 'location' => $stop->location_snapshot, 'instructions' => $stop->instructions, 'requested_at' => $stop->requested_at, 'contact' => $contact ? ['name' => $contact->name, 'telephone' => $contact->telephone, 'email' => $contact->email] : null];
-        })->values(), 'created_at' => $booking->created_at];
+        return ['id' => $booking->public_id, 'reference' => $booking->booking_reference, 'provider_name' => $booking->provider->name,
+            'status' => $booking->status, 'fulfilment_status' => $booking->fulfilment_status, 'payment_status' => $booking->payment_status, 'currency' => $booking->currency, 'total_minor' => $booking->current_total_minor, 'original_total_minor' => $booking->total_minor, 'receipts' => $receipts, 'milestones' => $milestones, 'timezone' => $booking->snapshot['provider']['timezone'] ?? 'Europe/London', 'requested_start' => $booking->requested_start_at, 'requested_end' => $booking->requested_end_at, 'confirmed_start' => $booking->confirmed_start_at, 'confirmed_end' => $booking->confirmed_end_at, 'estimated_delivery_start' => $booking->estimated_delivery_start_at, 'estimated_delivery_end' => $booking->estimated_delivery_end_at, 'actual_collection_at' => $booking->actual_collection_at, 'actual_delivery_at' => $booking->actual_delivery_at, 'stops' => $booking->stops->map(function ($stop) use ($booking): array {
+                $contact = $booking->contacts->firstWhere('role', $stop->type);
+
+                return ['type' => $stop->type, 'location' => $stop->location_snapshot, 'instructions' => $stop->instructions, 'requested_at' => $stop->requested_at, 'contact' => $contact ? ['name' => $contact->name, 'telephone' => $contact->telephone, 'email' => $contact->email] : null];
+            })->values(), 'created_at' => $booking->created_at];
     }
 
     /** @return array<string,mixed> */

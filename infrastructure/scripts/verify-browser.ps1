@@ -37,7 +37,7 @@ try {
     # A new verification volume may briefly report healthy during the Postgres
     # entrypoint's temporary initialization server. Wait for stable readiness
     # before connecting to the dedicated test databases.
-    Invoke-Compose exec --no-TTY postgres sh -ec 'attempts=0; consecutive=0; while [ "$attempts" -lt 90 ] && [ "$consecutive" -lt 10 ]; do attempts=$((attempts + 1)); if pg_isready -q -U "$POSTGRES_USER" -d "$POSTGRES_DB"; then consecutive=$((consecutive + 1)); else consecutive=0; fi; sleep 1; done; [ "$consecutive" -eq 10 ]'
+    Invoke-Compose exec --no-TTY postgres sh -ec 'attempts=0; consecutive=0; while [ "$attempts" -lt 180 ] && [ "$consecutive" -lt 10 ]; do attempts=$((attempts + 1)); if [ "$(psql -U "$POSTGRES_USER" -d postgres -tA -c "SELECT pg_is_in_recovery()" 2>/dev/null)" = f ]; then consecutive=$((consecutive + 1)); else consecutive=0; fi; sleep 1; done; [ "$consecutive" -eq 10 ]'
     foreach ($database in @('vanora_test', 'vanora_e2e')) {
         $query = "SELECT 1 FROM pg_database WHERE datname = '$database';"
         $exists = Invoke-Compose exec --no-TTY postgres sh -c 'exec psql -U "$POSTGRES_USER" -d postgres -tA -c "$1"' sh $query

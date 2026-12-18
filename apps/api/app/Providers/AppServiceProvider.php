@@ -49,6 +49,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Links sent by the API must use its configured public origin. Requests
+        // can arrive through the internal Docker hostname (for example nginx).
+        URL::forceRootUrl((string) config('app.url'));
         Gate::define('platform.access.manage', fn (User $user): bool => $user->platformRoles()->where('key', 'platform.super_administrator')->exists());
         Gate::define('viewInventory', fn (User $user): bool => $user->platformRoles()->whereHas('permissions', fn ($q) => $q->where('key', 'platform.inventory.view'))->exists());
         Gate::define('manageInventory', fn (User $user): bool => $user->platformRoles()->whereHas('permissions', fn ($q) => $q->where('key', 'platform.inventory.manage'))->exists());

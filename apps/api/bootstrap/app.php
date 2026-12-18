@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\Reservations\ReservationConflict;
+use App\Http\Middleware\AllowPublishedWebsiteStatefulDomain;
 use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\RequestCorrelationId;
 use App\Http\Middleware\RequirePlatformMfa;
@@ -18,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->prepend(AllowPublishedWebsiteStatefulDomain::class);
         $middleware->append(RequestCorrelationId::class);
         $middleware->statefulApi();
         $middleware->alias([

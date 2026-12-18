@@ -1,0 +1,7 @@
+# Website media management
+
+Website marketing media uses the private `website` storage disk and organisation-prefixed storage keys. It is separate from private quotation photographs and compliance documents. Upload validates the actual MIME bytes and decoder format, minimum/maximum dimensions, a 40 MP ceiling and 10 MB request size; SVG and executable types are rejected. GD decodes and re-encodes WebP to at most 1800 px, removing original metadata. Public Next.js image responses are optimized into responsive browser sizes; private management previews stay unoptimized so the browser's authenticated same-origin session is used.
+
+New records are quarantined and are never served publicly until explicitly approved. A tenant administrator can view a private, no-store preview subject to current membership permission. Public requests require the exact currently published domain and an approved media record belonging to the resolved tenant. Replacements are uploaded as a new asset, previewed and approved before the old media is removed. Service and fleet images associate by exact public card title; alt text is required.
+
+Non-production local approval supports the preview workflow. Production uploads and approvals fail closed until a real malware scanner and quarantine transition are integrated. Production publication remains globally disabled by default. No route bypasses Phase 06 image quarantine for customer inventory photos.

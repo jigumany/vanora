@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Geography;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
 use App\Domains\Geography\CoverageCheck;
+use App\Domains\Websites\InvalidateWebsiteCache;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Geography\CoverageRequest;
 use App\Http\Requests\Geography\ServiceAreaRequest;
@@ -36,14 +37,14 @@ class ServiceAreaController extends Controller
         return new ServiceAreaResource($entry);
     }
 
-    public function store(ServiceAreaRequest $request, RecordAuditEvent $audit)
+    public function store(ServiceAreaRequest $request, RecordAuditEvent $audit, InvalidateWebsiteCache $websiteCache)
     {
-        return $this->save($request, $audit, null);
+        return $this->save($request, $audit, $websiteCache, null);
     }
 
-    public function update(ServiceAreaRequest $request, RecordAuditEvent $audit, string $organisation, string $area)
+    public function update(ServiceAreaRequest $request, RecordAuditEvent $audit, InvalidateWebsiteCache $websiteCache, string $organisation, string $area)
     {
-        return $this->save($request, $audit, $area);
+        return $this->save($request, $audit, $websiteCache, $area);
     }
 
     public function check(CoverageRequest $request, CoverageCheck $coverage)
@@ -60,7 +61,7 @@ class ServiceAreaController extends Controller
         return response()->json($coverage->forOrganisation($context->organisation->getKey(), $data['collection'], $data['delivery']));
     }
 
-    private function save(ServiceAreaRequest $request, RecordAuditEvent $audit, ?string $publicId)
+    private function save(ServiceAreaRequest $request, RecordAuditEvent $audit, InvalidateWebsiteCache $websiteCache, ?string $publicId)
     {
         $context = $request->attributes->get(TenantContext::class);
         $entry = DB::transaction(function () use ($request, $audit, $context, $publicId): ServiceArea {
@@ -126,6 +127,8 @@ class ServiceAreaController extends Controller
 
             return $this->query($context)->where('service_areas.id', $area->getKey())->firstOrFail();
         });
+
+        $websiteCache->handle((int) $context->organisation->getKey());
 
         return (new ServiceAreaResource($entry))->response()->setStatusCode($publicId === null ? 201 : 200);
     }

@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'Vanora | Development', description: 'Vanora platform development status' };
+export const metadata: Metadata = {
+  title: 'Man with a Van | Preston & Lancashire',
+  description: 'Moving sorted. No faff. Start a transport quotation for your move.',
+  applicationName: 'Vanora',
+};
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en-GB"><body>{children}</body></html>;

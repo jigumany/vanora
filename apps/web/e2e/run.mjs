@@ -31,5 +31,7 @@ async function waitFor(url) {
   throw new Error(`Acceptance dependency did not become ready: ${url}`);
 }
 await Promise.all([waitFor('http://nginx/up'), waitFor('http://web:3000/register')]);
-const child = spawn('node', ['node_modules/@playwright/test/cli.js', 'test'], { stdio: 'inherit' });
+const testCommand = ['node_modules/@playwright/test/cli.js', 'test'];
+if (process.env.E2E_TEST_FILE) testCommand.push(process.env.E2E_TEST_FILE);
+const child = spawn('node', testCommand, { stdio: 'inherit' });
 child.on('exit', (code) => { servers.forEach((server) => server.close()); process.exitCode = code ?? 1; });

@@ -14,6 +14,7 @@ class VehicleResource extends JsonResource
     {
         return ['id' => $this->public_id, 'registration_number' => $this->registration_number,
             'status' => $this->status, 'vehicle_type_id' => $this->vehicle_type_public_id,
+            'website_visible' => $this->website_visible,
             'depot_id' => $this->depot_public_id, 'manufacturer' => $this->manufacturer,
             'model' => $this->model, 'model_year' => $this->model_year,
             'reference' => $this->reference, 'internal_length_mm' => $this->internal_length_mm,

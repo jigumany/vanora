@@ -44,6 +44,20 @@ it('registers a user, normalises the email and sends verification instructions',
     Notification::assertSentTo(User::query()->where('email', 'alex.driver@example.test')->firstOrFail(), VerifyEmail::class);
 });
 
+it('builds verification links from the configured public API origin behind the internal proxy host', function (): void {
+    Notification::fake();
+    $this->withServerVariables(['HTTP_HOST' => 'nginx'])->postJson('/api/v1/auth/register', [
+        'first_name' => 'Proxy', 'last_name' => 'Host', 'email' => 'proxy-host@example.test',
+        'password' => 'correct horse battery staple', 'password_confirmation' => 'correct horse battery staple',
+    ])->assertCreated();
+
+    $user = User::query()->where('email', 'proxy-host@example.test')->firstOrFail();
+    Notification::assertSentTo($user, VerifyEmail::class, fn (VerifyEmail $notification): bool => str_starts_with(
+        $notification->toMail($user)->actionUrl,
+        rtrim((string) config('app.url'), '/').'/api/v1/auth/email/verify/',
+    ));
+});
+
 it('rejects duplicate normalized email addresses', function (): void {
     $this->withoutMiddleware(ThrottleRequests::class);
     $token = 'browser-test-csrf-token';

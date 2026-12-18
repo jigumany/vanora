@@ -1,0 +1,9 @@
+# Customer quotation and booking experience
+
+The public route `/quote` resolves the current host to its provider. The shared quote wizard collects route postcodes, inventory choice, and moving/contact details progressively. It keeps entered data in component memory while moving between steps and does not use browser local storage for credentials or personal information.
+
+The request is sent to the existing Phase 04 quote request endpoint. Guest requests follow the existing one-time access credential and email verification flow. After verification, customers can upload private Phase 06 photos, see actual preparation/analysis states, edit suggestions or continue with manually entered inventory. Suggestions remain advisory until explicit confirmation. The provider's Phase 04 capacity, route, labor, rate and quotation snapshot remains the sole commercial authority.
+
+Customer quote responses include only safe summary fields, issued line items, conditions and review reasons. An estimate needing operator review is identified as provisional; accept buttons render only when the existing API marks the revision eligible. Quote acceptance does not itself create a booking. Booking creation uses the accepted revision and existing idempotent action. The UI distinguishes accepted quotation, booking request, and provider-confirmed schedule.
+
+Authenticated customers see quotations across their owned requests, booking details, confirmed payment records, secure PDFs and actual booking fulfilment milestones. Guest access remains scoped to an email-verified request credential and can be securely claimed by a matching verified account through the existing claim workflow. Provider and driver routes reuse Phase 05 permissions, allocation checks and reservation protections. No GPS location is simulated or disclosed.

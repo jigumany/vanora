@@ -53,6 +53,14 @@ return [
             'throw' => true,
         ],
 
+        'website' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private/website'),
+            'visibility' => 'private',
+            'serve' => false,
+            'throw' => true,
+        ],
+
         'public' => [
             'driver' => 'local',
             'root' => storage_path('app/public'),

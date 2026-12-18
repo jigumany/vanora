@@ -74,7 +74,9 @@ final class RecordFinancialEntry
             DB::table('booking_financial_entries')->insert($entry);
             $this->refreshStatus->handle($b);
             $this->audit->handle($org, $actor, 'booking.financial_entry.recorded', 'booking', $b->public_id, null, ['kind' => $kind, 'amount_minor' => $data['amount_minor'], 'currency' => $data['currency'], 'entry_id' => $entry['public_id']], $correlation);
-            $this->outbox->handle($b, 'BookingFinancialEntryRecorded.v1', ['kind' => $kind, 'entry_id' => $entry['public_id'], 'currency' => $data['currency']]);
+            $this->outbox->handle($b, 'BookingFinancialEntryRecorded.v1', [
+                'kind' => $kind, 'entry_id' => $entry['public_id'], 'amount_minor' => $data['amount_minor'], 'currency' => $data['currency'],
+            ]);
 
             return $entry;
         }, 3);

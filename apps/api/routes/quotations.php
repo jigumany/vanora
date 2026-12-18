@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Documents\CustomerDocumentController;
 use App\Http\Controllers\Api\V1\Quotations\CustomerQuotationController;
 use App\Http\Controllers\Api\V1\Quotations\OrganisationQuotationController;
 use App\Http\Controllers\Api\V1\Routing\ManualRouteController;
@@ -22,13 +23,18 @@ Route::middleware(['auth:sanctum', 'account.active', 'verified'])->group(functio
     });
 
     Route::get('quotations/{quotation}', [CustomerQuotationController::class, 'show']);
+    Route::get('customer/quotations', [CustomerQuotationController::class, 'indexForAllCustomerRequests']);
     Route::get('quote-requests/{request}/quotations', [CustomerQuotationController::class, 'indexForCustomer']);
+    Route::get('quotations/{quotation}/document', [CustomerDocumentController::class, 'quotation'])->middleware('throttle:30,1,customer-document-download');
     Route::post('quotations/{quotation}/accept', [CustomerQuotationController::class, 'accept'])->middleware('throttle:10,1,quotation-customer-accept');
     Route::post('quotations/{quotation}/reject', [CustomerQuotationController::class, 'reject'])->middleware('throttle:10,1,quotation-customer-reject');
 });
 
 Route::get('guest/quote-requests/{request}/quotations', [CustomerQuotationController::class, 'indexGuest'])
     ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-quotation-access']);
+
+Route::get('guest/quote-requests/{request}/quotations/{quotation}/document', [CustomerDocumentController::class, 'guestQuotation'])
+    ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-document-download']);
 
 Route::prefix('guest/quote-requests/{request}/quotations/{quotation}')
     ->middleware([ResolveGuestQuoteRequest::class, 'throttle:20,1,guest-quotation-access'])

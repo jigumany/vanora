@@ -128,6 +128,7 @@ final class QuoteRequestController
             }
         }
         $service = OrganisationService::query()->where('organisation_id', $provider->getKey())->where('is_enabled', true)
+            ->where('website_visible', true)
             ->whereHas('transportService', fn ($query) => $query->where('public_id', $data['transport_service_id'])->where('is_active', true))->firstOrFail();
         $customer = $request->user();
         if ($data['channel'] === 'direct' && $customer !== null

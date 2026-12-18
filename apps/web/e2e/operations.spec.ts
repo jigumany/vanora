@@ -95,8 +95,8 @@ test('organisation owner completes the Phase 03 operations workflow', async ({ b
       await page.locator('select[name="subject"]').selectOption(`organisation:${organisationId}`);
       await page.locator('input[name="expires_on"]').fill('2030-01-01');
       await page.locator('input[name="file"]').setInputFiles({ name: 'operator-policy.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fictional test document') });
-      await page.getByRole('button', { name: 'Upload document' }).click();
-      await expect(page.getByRole('status')).toContainText('Document uploaded');
+      await page.getByRole('button', { name: 'Upload document' }).click({ noWaitAfter: true });
+      await expect(page.getByRole('status').filter({ hasText: 'Document uploaded' })).toBeVisible();
       await page.getByRole('button', { name: 'Verify', exact: true }).click();
       await expect(page.getByText(/operator-policy\.pdf · verified/)).toBeVisible();
     });

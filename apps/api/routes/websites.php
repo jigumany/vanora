@@ -1,0 +1,28 @@
+<?php
+
+use App\Http\Controllers\Api\V1\Websites\PublicWebsiteAvailabilityController;
+use App\Http\Controllers\Api\V1\Websites\PublicWebsiteCoverageController;
+use App\Http\Controllers\Api\V1\Websites\WebsiteController;
+use App\Http\Controllers\Api\V1\Websites\WebsiteMediaController;
+use Illuminate\Support\Facades\Route;
+
+Route::get('public/websites/resolve', [WebsiteController::class, 'publicResolve'])->middleware('throttle:60,1,website-public-resolve');
+Route::post('public/websites/{hostname}/availability/check', [PublicWebsiteAvailabilityController::class, 'check'])->middleware('throttle:20,1,website-public-availability');
+Route::post('public/websites/{hostname}/coverage/check', [PublicWebsiteCoverageController::class, 'check'])->middleware('throttle:30,1,website-public-coverage');
+Route::get('public/websites/{hostname}/media/{media}', [WebsiteMediaController::class, 'publicImage'])->middleware('throttle:120,1,website-media-public');
+
+Route::middleware(['auth:sanctum', 'account.active', 'verified'])
+    ->prefix('organisations/{organisation}')
+    ->middleware('tenant.organisation')
+    ->group(function (): void {
+        Route::get('website', [WebsiteController::class, 'show']);
+        Route::patch('website', [WebsiteController::class, 'update'])->middleware('throttle:20,1,website-settings-update');
+        Route::post('website/domains', [WebsiteController::class, 'addDomain'])->middleware('throttle:10,1,website-domain-create');
+        Route::post('website/domains/{hostname}/verify', [WebsiteController::class, 'verifyDomain'])->middleware('throttle:10,1,website-domain-verify');
+        Route::delete('website/domains/{hostname}', [WebsiteController::class, 'deleteDomain'])->middleware('throttle:10,1,website-domain-delete');
+        Route::get('website/media', [WebsiteMediaController::class, 'index']);
+        Route::get('website/media/{media}/preview', [WebsiteMediaController::class, 'preview']);
+        Route::post('website/media', [WebsiteMediaController::class, 'upload'])->middleware('throttle:20,1,website-media-upload');
+        Route::post('website/media/{media}/approve', [WebsiteMediaController::class, 'approve'])->middleware('throttle:20,1,website-media-approve');
+        Route::delete('website/media/{media}', [WebsiteMediaController::class, 'delete'])->middleware('throttle:30,1,website-media-delete');
+    });

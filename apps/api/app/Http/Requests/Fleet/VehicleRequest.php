@@ -33,6 +33,7 @@ class VehicleRequest extends FormRequest
             'reference' => ['sometimes', 'nullable', 'string', 'max:64'],
             'status' => ['sometimes', Rule::in(['draft', 'active', 'inactive', 'maintenance', 'retired'])],
             'capacity_verified' => ['sometimes', 'boolean'],
+            'website_visible' => ['sometimes', 'boolean'],
             'internal_length_mm' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'internal_width_mm' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'internal_height_mm' => ['sometimes', 'nullable', 'integer', 'min:1'],

@@ -19,6 +19,7 @@ export function InventoryRecognition({ quoteId, path, authorization, provider = 
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ completed: number; total: number } | null>(null);
   const [manualAdded, setManualAdded] = useState(false);
   const headers = useMemo(() => {
     const result: Record<string, string> = {};
@@ -59,12 +60,13 @@ export function InventoryRecognition({ quoteId, path, authorization, provider = 
   }, [base, headers, images]);
 
   async function upload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); const form = event.currentTarget; const files = Array.from((form.elements.namedItem('photos') as HTMLInputElement).files ?? []);
+    event.preventDefault(); const form = event.currentTarget; const ordinary = Array.from((form.elements.namedItem('photos') as HTMLInputElement).files ?? []); const camera = Array.from((form.elements.namedItem('camera-photos') as HTMLInputElement).files ?? []); const files = [...ordinary, ...camera].filter((file, index, all) => all.findIndex(candidate => candidate.name === file.name && candidate.size === file.size && candidate.lastModified === file.lastModified) === index);
     if (!files.length) return;
-    setBusy(true); try {
-      for (const file of files) { const body = new FormData(); body.append('image', file); await api(`${base}/images`, { method: 'POST', headers, body }); }
+    if (files.length > Math.max(0, 10 - images.length)) { setNotice(`Choose up to ${Math.max(0, 10 - images.length)} more photo${10 - images.length === 1 ? '' : 's'} for this request.`); return; }
+    setBusy(true); setUploadProgress({ completed: 0, total: files.length }); try {
+      for (const [index, file] of files.entries()) { const body = new FormData(); body.append('image', file); await api(`${base}/images`, { method: 'POST', headers, body }); setUploadProgress({ completed: index + 1, total: files.length }); }
       form.reset(); await refresh(); setAnalysis(null); setNotice('Photos uploaded privately. They are being checked and prepared before analysis.');
-    } catch (error) { setNotice((error as Error).message); } finally { setBusy(false); }
+    } catch (error) { setNotice(`${(error as Error).message} ${uploadProgress?.completed ?? 0} of ${files.length} photos uploaded; retry with the remaining photos.`); } finally { setBusy(false); setUploadProgress(null); }
   }
 
   async function startAnalysis() {
@@ -136,10 +138,11 @@ export function InventoryRecognition({ quoteId, path, authorization, provider = 
     <p className="mt-1 text-sm text-slate-700">Upload clear item photos. Recognition suggests descriptions and counts only; review the list and provide actual measurements where possible. Photos remain private.</p>
     <p className="mt-1 text-xs text-slate-600">If you choose photo recognition, prepared photos are sent to Vanora’s configured AI provider. Default retention is up to 30 days for originals and 90 days for private previews. You can continue with manual inventory instead.</p>
     {requestInventory && <div className="mt-3 rounded border bg-white p-3"><h5 className="font-medium">Current request inventory · {requestInventory.inventory_confirmed ? 'confirmed' : 'not confirmed'}</h5>{requestInventory.items.length ? <ul className="mt-1 list-inside list-disc text-sm">{requestInventory.items.map(item => <li key={item.id}>{item.name} × {item.quantity} · {item.measurement_source.replaceAll('_', ' ')}</li>)}</ul> : <p className="mt-1 text-sm text-slate-600">No items added yet.</p>}</div>}
-    <form onSubmit={event => void upload(event)} className="mt-3 flex flex-wrap items-end gap-3">
-      <label className="text-sm">Choose JPEG, PNG or WebP photos<input className={fieldClass} type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple required /></label>
+    <form onSubmit={event => void upload(event)} onDragOver={event => { event.preventDefault(); event.currentTarget.classList.add('ring-2', 'ring-blue-500'); }} onDragLeave={event => event.currentTarget.classList.remove('ring-2', 'ring-blue-500')} onDrop={event => { event.preventDefault(); event.currentTarget.classList.remove('ring-2', 'ring-blue-500'); const input = event.currentTarget.elements.namedItem('photos') as HTMLInputElement; const transfer = new DataTransfer(); for (const file of Array.from(input.files ?? []).concat(Array.from(event.dataTransfer.files))) transfer.items.add(file); input.files = transfer.files; setNotice(`${transfer.files.length} photo${transfer.files.length === 1 ? '' : 's'} ready to upload.`); }} className="mt-3 flex flex-wrap items-end gap-3 rounded border-2 border-dashed border-blue-200 p-3 transition">
+      <label className="text-sm">Choose or drop JPEG, PNG or WebP photos<input className={fieldClass} type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple /></label>
+      <label className="text-sm">Take a photo on your phone<input className={fieldClass} type="file" name="camera-photos" accept="image/jpeg,image/png,image/webp" capture="environment" multiple /></label>
       <label className="flex items-center gap-2 text-sm"><input name="photo-processing-consent" type="checkbox" required /> I agree to use photo recognition for this request.</label>
-      <button disabled={busy || images.length >= 10} className="rounded border bg-white px-4 py-2">Upload photos</button>
+      <button disabled={busy || images.length >= 10} className="rounded border bg-white px-4 py-2">Upload photos</button>{uploadProgress && <span role="status" className="text-sm">Uploading photo {uploadProgress.completed} of {uploadProgress.total}…</span>}
     </form>
     <ul className="mt-3 grid gap-3 sm:grid-cols-2" aria-label="Uploaded photos">{images.map(image => <li key={image.id} className="flex items-center gap-3 rounded border bg-white p-2 text-sm">{previews[image.id] && <Image unoptimized src={previews[image.id]} alt={`Private preview of ${image.filename || 'uploaded item photo'}`} width={80} height={80} className="h-20 w-20 rounded object-cover" />}<span className="min-w-0 flex-1">{image.filename || 'Uploaded photo'} · {image.processing_status.replaceAll('_', ' ')}{image.security_status === 'quarantined' ? ' · security review pending' : ''}</span><button type="button" disabled={busy} onClick={() => void deleteImage(image)} className="rounded border px-2 py-1">Remove photo</button></li>)}</ul>
     <div className="mt-3 flex flex-wrap gap-2"><button type="button" disabled={busy || images.length === 0} onClick={() => void startAnalysis()} className="rounded bg-blue-700 px-4 py-2 font-semibold text-white">{busy ? 'Working…' : provider ? 'Recognize inventory' : 'Recognize items'}</button>{analysis && ['pending', 'preparing_images', 'queued', 'processing'].includes(analysis.status) && <button type="button" disabled={busy} onClick={() => void cancelAnalysis()} className="rounded border px-4 py-2">Cancel analysis</button>}{provider && analysis?.status === 'failed' && <button type="button" disabled={busy} onClick={() => { setBusy(true); void api<{ data: Analysis }>(`${base}/inventory-analyses/${analysis.id}/retry`, { method: 'POST', headers, body: '{}' }).then(result => pollAnalysis(result.data)).catch(error => setNotice((error as Error).message)).finally(() => setBusy(false)); }} className="rounded border bg-white px-4 py-2">Retry failed analysis</button>}</div>

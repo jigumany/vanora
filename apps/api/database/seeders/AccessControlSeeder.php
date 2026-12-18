@@ -40,6 +40,8 @@ class AccessControlSeeder extends Seeder
             'organisation.ownership.transfer' => 'Transfer organisation ownership',
             'organisation.settings.view' => 'View organisation settings',
             'organisation.settings.update' => 'Update organisation settings',
+            'organisation.website.view' => 'View organisation public website settings and domains',
+            'organisation.website.update' => 'Manage organisation public website settings and verified domains',
             'organisation.audit.view' => 'View organisation audit events',
             'organisation.verification.submit' => 'Submit organisation for review',
         ];

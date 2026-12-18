@@ -13,6 +13,15 @@ use Illuminate\Http\Request;
 
 class CustomerQuotationController extends Controller
 {
+    public function indexForAllCustomerRequests(Request $request)
+    {
+        $user = $request->user();
+        $rows = Quotation::query()->whereHas('quoteRequest', fn ($query) => $query->where('customer_user_id', $user->getKey()))
+            ->with(['quoteRequest', 'provider', 'revisions.lineItems'])->orderByDesc('created_at')->paginate(20);
+
+        return CustomerQuotationResource::collection($rows)->response()->header('Cache-Control', 'private, no-store');
+    }
+
     public function indexForCustomer(Request $request, string $requestId)
     {
         $user = $request->user();

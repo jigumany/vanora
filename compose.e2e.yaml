@@ -12,6 +12,7 @@ services:
       INTELLIGENCE_FAKE_SCENARIO: success
       ROUTING_PROVIDER: fixture
       ROUTING_FIXTURES: '{"-2.703,53.763;-2.68,53.78":{"distance_metres":5000,"duration_seconds":1200}}'
+      WEBSITE_PREVIEW_HOSTS: '{"mva.localhost":"01ARZ3NDEKTSV4RRFFQ69G5FAV","north.mva.localhost":"01ARZ3NDEKTSV4RRFFQ69G5FAX"}'
   horizon:
     environment: *e2e-env
   scheduler:
@@ -26,6 +27,7 @@ services:
     environment:
       E2E_TARGET_DATABASE: vanora_e2e
       E2E_CDP_URL: ${E2E_CDP_URL:-}
+      E2E_TEST_FILE: ${E2E_TEST_FILE:-}
     command: node e2e/run.mjs
     depends_on:
       web: { condition: service_healthy }

@@ -2,10 +2,11 @@ export type ApiError = { message: string; errors?: Record<string, string[]> };
 export type User = { id: string; first_name: string; last_name: string; email: string; email_verified_at: string | null; platform_permissions?: string[] };
 export type Organisation = { id: string; name: string; legal_name: string | null; slug: string; type: string; contact_email: string | null; contact_phone: string | null; status: string; verification_status: string; my_permissions?: string[] };
 
-const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1';
+const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? '/api/v1';
 
 async function csrf(): Promise<string> {
-  await fetch(`${new URL(apiUrl).origin}/sanctum/csrf-cookie`, { credentials: 'include' });
+  const apiOrigin = apiUrl.startsWith('/') ? window.location.origin : new URL(apiUrl).origin;
+  await fetch(`${apiOrigin}/sanctum/csrf-cookie`, { credentials: 'include' });
   const item = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='));
   if (!item) throw new Error('Could not establish a CSRF session.');
   return decodeURIComponent(item.slice('XSRF-TOKEN='.length));
@@ -31,7 +32,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export async function apiBlob(path: string, headers: HeadersInit = {}, signal?: AbortSignal): Promise<Blob> {
   const requestHeaders = new Headers(headers);
-  requestHeaders.set('Accept', 'image/jpeg');
+  requestHeaders.set('Accept', 'image/webp');
   const response = await fetch(`${apiUrl}${path}`, {
     headers: requestHeaders,
     credentials: 'include',
@@ -41,8 +42,27 @@ export async function apiBlob(path: string, headers: HeadersInit = {}, signal?: 
     const error = (await response.json().catch(() => ({ message: 'The private image preview is unavailable.' }))) as ApiError;
     throw new Error(error.message);
   }
-  if (response.headers.get('X-Content-Type-Options') !== 'nosniff' || response.headers.get('Content-Type') !== 'image/jpeg') {
-    throw new Error('The private preview did not return a safe JPEG image.');
+  if (response.headers.get('X-Content-Type-Options') !== 'nosniff' || response.headers.get('Content-Type') !== 'image/webp') {
+    throw new Error('The private preview did not return a safe WebP image.');
   }
   return response.blob();
+}
+
+export async function downloadPrivatePdf(path: string, headers: HeadersInit = {}, filename = 'document.pdf'): Promise<void> {
+  const response = await fetch(`${apiUrl}${path}`, {
+    headers: new Headers({ Accept: 'application/pdf', ...Object.fromEntries(new Headers(headers).entries()) }),
+    credentials: 'include',
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({ message: 'The document is not available.' }))) as ApiError;
+    throw new Error(error.message);
+  }
+  if (response.headers.get('X-Content-Type-Options') !== 'nosniff' || response.headers.get('Content-Type') !== 'application/pdf') {
+    throw new Error('The document response is not a safe PDF.');
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a'); anchor.href = url; anchor.download = filename; anchor.rel = 'noopener'; anchor.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

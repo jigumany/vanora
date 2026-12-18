@@ -23,6 +23,11 @@ class CustomerQuotationResource extends JsonResource
 
         return [
             'id' => $this->public_id,
+            'provider' => $this->resource->relationLoaded('provider') ? [
+                'name' => $this->provider->name,
+                'contact_email' => $this->provider->contact_email,
+                'contact_phone' => $this->provider->contact_phone,
+            ] : null,
             'reference' => $this->quote_number,
             'status' => $this->status,
             'revision' => $revision?->revision_number,
@@ -33,6 +38,7 @@ class CustomerQuotationResource extends JsonResource
             'tax_minor' => $revision?->tax_minor,
             'total_minor' => $revision?->total_minor,
             'valid_until' => $revision?->valid_until,
+            'issued_at' => $revision?->issued_at,
             'terms' => $revision?->customer_terms,
             'terms_version' => $revision?->terms_version,
             'assumptions' => $pricing['assumptions'] ?? [],

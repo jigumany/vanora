@@ -1,2 +1,3 @@
 import { CustomerBookingPortal } from '@/components/phase05-workspace';
-export default function BookingsPage() { return <CustomerBookingPortal />; }
+import { CustomerQuotationPortal } from '@/components/customer-quotation-portal';
+export default function BookingsPage() { return <><CustomerQuotationPortal /><CustomerBookingPortal /></>; }

@@ -4,6 +4,7 @@ namespace App\Domains\Services\Actions;
 
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Websites\InvalidateWebsiteCache;
 use App\Models\Organisation;
 use App\Models\OrganisationService;
 use App\Models\TransportService;
@@ -19,7 +20,7 @@ final class ConfigureOrganisationService
     /** @param array<string, mixed> $data */
     public function handle(TenantContext $context, array $data, ?string $publicId, ?string $correlationId): OrganisationService
     {
-        return DB::transaction(function () use ($context, $data, $publicId, $correlationId): OrganisationService {
+        $configuration = DB::transaction(function () use ($context, $data, $publicId, $correlationId): OrganisationService {
             Organisation::query()->whereKey($context->organisation->getKey())->lockForUpdate()->firstOrFail();
             $configuration = $publicId === null ? new OrganisationService : OrganisationService::query()
                 ->where('organisation_id', $context->organisation->getKey())->where('public_id', $publicId)->lockForUpdate()->firstOrFail();
@@ -35,6 +36,8 @@ final class ConfigureOrganisationService
                 throw ValidationException::withMessages(['is_enabled' => 'An inactive platform service cannot be enabled.']);
             }
             $before = $configuration->exists ? $configuration->attributesToArray() + ['vehicle_types' => $configuration->vehicleTypes()->pluck('public_id')->all()] : null;
+            $vehicleTypeCards = $data['vehicle_type_cards'] ?? null;
+            unset($data['vehicle_type_cards']);
             $configuration->fill($data)->forceFill(['organisation_id' => $context->organisation->getKey(), 'transport_service_id' => $service->getKey()]);
             $notice = $configuration->minimum_notice_minutes ?? 0;
             $advance = $configuration->maximum_advance_days;
@@ -55,11 +58,32 @@ final class ConfigureOrganisationService
                 }
                 $configuration->vehicleTypes()->sync($types->modelKeys());
             }
+            if (is_array($vehicleTypeCards)) {
+                $cardIds = array_column($vehicleTypeCards, 'id');
+                $associatedTypes = $configuration->vehicleTypes()->whereIn('vehicle_types.public_id', $cardIds)->get()->keyBy('public_id');
+                if ($associatedTypes->count() !== count($cardIds)) {
+                    throw ValidationException::withMessages(['vehicle_type_cards' => 'Public vehicle details can only be configured for vehicle categories enabled for this service.']);
+                }
+                foreach ($vehicleTypeCards as $card) {
+                    $type = $associatedTypes->get($card['id']) ?? throw ValidationException::withMessages(['vehicle_type_cards' => 'A selected public vehicle category is no longer available.']);
+                    DB::table('organisation_service_vehicle_types')->where('organisation_service_id', $configuration->getKey())->where('vehicle_type_id', $type->getKey())
+                        ->update(['website_title' => $card['title'] ?? null, 'website_capacity_label' => $card['capacity_label'] ?? null,
+                            'website_description' => $card['description'] ?? null,
+                            'website_equipment' => isset($card['equipment']) ? json_encode($card['equipment'], JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE) : null,
+                            'website_display_order' => $card['display_order'] ?? 0]);
+                }
+            }
             $configuration->refresh()->load(['transportService', 'vehicleTypes']);
-            $after = $configuration->attributesToArray() + ['vehicle_types' => $configuration->vehicleTypes->pluck('public_id')->all()];
+            $websiteCards = DB::table('organisation_service_vehicle_types as osv')->join('vehicle_types as vt', 'vt.id', '=', 'osv.vehicle_type_id')
+                ->where('osv.organisation_service_id', $configuration->getKey())->orderBy('osv.website_display_order')->orderBy('vt.name')
+                ->get(['vt.public_id as id', 'osv.website_title as title', 'osv.website_capacity_label as capacity_label', 'osv.website_description as description', 'osv.website_equipment as equipment', 'osv.website_display_order as display_order']);
+            $after = $configuration->attributesToArray() + ['vehicle_types' => $configuration->vehicleTypes->pluck('public_id')->all(), 'website_vehicle_cards' => $websiteCards];
             $this->audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation-service.configured', OrganisationService::class, $configuration->public_id, $before, $after, $correlationId);
 
             return $configuration;
         });
+        app(InvalidateWebsiteCache::class)->handle($context->organisation->getKey());
+
+        return $configuration;
     }
 }
