@@ -16,7 +16,8 @@ class OperationalCatalogueSeeder extends Seeder
             'multi-item-delivery' => 'Multi-item delivery', 'small-house-removals' => 'Small house removals',
             'flat-removals' => 'Flat removals', 'student-removals' => 'Student removals',
             'marketplace-collection' => 'Marketplace collection', 'store-collection' => 'Store collection',
-            'office-relocations' => 'Office relocations', 'same-day-delivery' => 'Same-day delivery'];
+            'office-relocations' => 'Office relocations', 'same-day-delivery' => 'Same-day delivery',
+            'business-delivery' => 'Business deliveries', 'small-part-load-removals' => 'Small and part-load removals'];
         foreach ($services as $code => $name) {
             TransportService::query()->firstOrCreate(['code' => $code], ['name' => $name, 'display_order' => array_search($code, array_keys($services), true)]);
         }

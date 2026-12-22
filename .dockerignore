@@ -1,6 +1,6 @@
 .git
-.env
-**/.env
+.env*
+**/.env*
 apps/api/vendor
 apps/api/storage/logs
 apps/api/bootstrap/cache/*.php
@@ -19,3 +19,6 @@ apps/api/storage/framework
 apps/web/test-results
 apps/web/playwright-report
 apps/web/.next-production
+/verification-artifacts
+/LOCAL-DEMO-ACCESS.md
+*.log

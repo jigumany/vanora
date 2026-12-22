@@ -1,6 +1,8 @@
 <?php
 
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Security\Jobs\ScanStoredMedia;
+use App\Domains\Security\MalwareScanner;
 use App\Models\OrganisationService;
 use App\Models\TransportService;
 use App\Models\User;
@@ -34,12 +36,15 @@ it('resolves only exact published verified hosts and never trusts an organisatio
         DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'brand_name' => $organisation->name,
             'service_area_label' => null, 'tagline' => null, 'headline' => null, 'supporting_text' => null, 'brand_palette' => 'mva_blue_lime',
             'meta_description' => null, 'contact_email' => null, 'contact_phone' => null, 'whatsapp_phone' => null,
-            'about_content' => null, 'privacy_content' => null, 'terms_content' => null, 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+            'about_content' => null, 'privacy_content' => null, 'terms_content' => null,
+            'cancellation_content' => $organisation === $first ? 'Contact the provider before cancelling.' : null,
+            'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
         DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(), 'verification_token_hash' => hash('sha256', 'proof'),
             'verified_at' => $verified ? now() : null, 'is_active' => $verified, 'created_at' => now(), 'updated_at' => now()]);
     }
     $this->getJson('/api/v1/public/websites/resolve?hostname='.$firstHost.'&organisation_id='.$second->public_id)->assertOk()
-        ->assertJsonPath('data.name', 'North Star Moves')->assertJsonPath('data.hostname', $firstHost);
+        ->assertJsonPath('data.name', 'North Star Moves')->assertJsonPath('data.hostname', $firstHost)
+        ->assertJsonPath('data.cancellation_content', 'Contact the provider before cancelling.');
     $this->getJson('/api/v1/public/websites/resolve?hostname='.$secondHost.'&organisation_id='.$first->public_id)->assertOk()
         ->assertJsonPath('data.name', 'South Coast Moves');
     $this->getJson('/api/v1/public/websites/resolve?hostname=unregistered-'.Str::lower(Str::random(8)).'.test&organisation_id='.$first->public_id)->assertNotFound();
@@ -47,17 +52,54 @@ it('resolves only exact published verified hosts and never trusts an organisatio
 
 it('resolves a local preview only through the explicit exact hostname allowlist', function (): void {
     [, $organisation] = activeWebsiteOrganisation('Preview Provider', 'preview-provider');
+    DB::table('organisations')->where('id', $organisation->getKey())->update(['verification_status' => 'pending']);
     DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'brand_name' => 'Preview Provider',
-        'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
-    config(['websites.preview_hosts' => ['mva-preview.localhost' => $organisation->public_id]]);
+        'status' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
+    config(['websites.preview_hosts' => ['mva-preview.localhost' => $organisation->public_id,
+        'untrusted.example.test' => $organisation->public_id]]);
 
     $this->getJson('/api/v1/public/websites/resolve?hostname=mva-preview.localhost')->assertOk()
         ->assertJsonPath('data.preview', true)->assertJsonPath('data.name', 'Preview Provider');
     $this->getJson('/api/v1/public/websites/resolve?hostname=other.localhost&organisation_id='.$organisation->public_id)->assertNotFound();
+    $this->getJson('/api/v1/public/websites/resolve?hostname=untrusted.example.test')->assertNotFound();
     $this->postJson('/api/v1/public/websites/MVA-PREVIEW.LOCALHOST:8443/coverage/check', ['collection_postcode' => 'PR1 2AB', 'delivery_postcode' => 'PR1 2AB'])
         ->assertOk()->assertJsonPath('data.reservation_created', false);
     $this->postJson('/api/v1/public/websites/127.0.0.1/availability/check', ['starts_at' => now()->addDay()->toIso8601String(), 'ends_at' => now()->addDay()->addHour()->toIso8601String()])
         ->assertNotFound();
+});
+
+it('authorizes automatic TLS only for verified published tenant hosts and manages primary host safely', function (): void {
+    [$owner, $organisation] = activeWebsiteOrganisation('Domain Operator', 'domain-operator');
+    [$otherOwner, $other] = activeWebsiteOrganisation('Other Domain Operator', 'other-domain-operator');
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $other->getKey(), 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    foreach (['mav-with-a-van.co.uk', 'www.mav-with-a-van.co.uk'] as $hostname) {
+        DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(),
+            'verification_token_hash' => hash('sha256', 'proof'), 'verified_at' => now(), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    }
+    DB::table('organisation_website_domains')->insert(['hostname' => 'unverified.example.co.uk', 'organisation_id' => $other->getKey(),
+        'verification_token_hash' => hash('sha256', 'proof'), 'verified_at' => null, 'is_active' => false, 'created_at' => now(), 'updated_at' => now()]);
+
+    $this->get('/api/v1/public/websites/tls-authorize?domain=mav-with-a-van.co.uk')->assertNoContent();
+    $this->get('/api/v1/public/websites/tls-authorize?domain=www.mav-with-a-van.co.uk')->assertNoContent();
+    $this->get('/api/v1/public/websites/tls-authorize?domain=unverified.example.co.uk')->assertNotFound();
+    $this->get('/api/v1/public/websites/tls-authorize?domain=unknown.example.co.uk')->assertNotFound();
+    config(['websites.platform_domain' => 'vanora-fallback.test']);
+    $fallback = 'domain-operator.vanora-fallback.test';
+    $this->get('/api/v1/public/websites/tls-authorize?domain='.$fallback)->assertNoContent();
+    $this->getJson('/api/v1/public/websites/resolve?hostname='.$fallback)->assertOk()->assertJsonPath('data.organisation_id', $organisation->public_id);
+
+    $this->actingAs($owner, 'web')->postJson('/api/v1/organisations/'.$organisation->public_id.'/website/domains/www.mav-with-a-van.co.uk/primary', [])->assertOk();
+    $this->assertDatabaseHas('organisation_website_domains', ['hostname' => 'www.mav-with-a-van.co.uk', 'is_primary' => true]);
+    $this->assertDatabaseHas('organisation_website_domains', ['hostname' => 'mav-with-a-van.co.uk', 'is_primary' => false]);
+    $this->getJson('/api/v1/public/websites/resolve?hostname=mav-with-a-van.co.uk')->assertOk()->assertJsonPath('data.primary_hostname', 'www.mav-with-a-van.co.uk');
+    $this->postJson('/api/v1/auth/login', [], ['Origin' => 'https://www.mav-with-a-van.co.uk'])
+        ->assertUnprocessable()->assertHeader('Access-Control-Allow-Origin', 'https://www.mav-with-a-van.co.uk')
+        ->assertHeader('Access-Control-Allow-Credentials', 'true');
+
+    $this->deleteJson('/api/v1/organisations/'.$organisation->public_id.'/website/domains/www.mav-with-a-van.co.uk')->assertNoContent();
+    $this->assertDatabaseHas('organisation_website_domains', ['hostname' => 'mav-with-a-van.co.uk', 'is_primary' => true]);
+    $this->actingAs($otherOwner, 'web')->postJson('/api/v1/organisations/'.$other->public_id.'/website/domains', ['hostname' => 'www.mav-with-a-van.co.uk'])->assertUnprocessable();
 });
 
 it('publishes configured service cards independently from operational service enablement', function (): void {
@@ -139,7 +181,7 @@ it('returns privacy-safe public availability without reserving resources or acce
     $this->postJson('/api/v1/public/websites/'.$hostname.'/availability/check', ['starts_at' => $start->toIso8601String(), 'ends_at' => $start->copy()->addHours(3)->toIso8601String()])
         ->assertOk()->assertJsonPath('data.available', false)->assertJsonPath('data.reservation_created', false)
         ->assertJsonMissingPath('data.driver_id')->assertJsonMissingPath('data.vehicle_id');
-    expect(DB::table('resource_reservations')->count())->toBe(0);
+    expect(DB::table('resource_reservations')->where('organisation_id', $organisation->getKey())->count())->toBe(0);
 
     $past = now()->subHours(2);
     $this->postJson('/api/v1/public/websites/'.$hostname.'/availability/check', ['starts_at' => $past->toIso8601String(), 'ends_at' => $past->copy()->addHour()->toIso8601String()])->assertUnprocessable();
@@ -222,6 +264,7 @@ it('normalizes and stores uploaded website photos privately and serves only appr
         'kind' => 'fleet', 'title' => 'Medium van', 'alt_text' => 'A medium moving van', 'image' => UploadedFile::fake()->image('van.png', 120, 80),
     ])->assertCreated()->assertJsonPath('data.status', 'quarantined');
     $mediaId = $upload->json('data.id');
+    (new ScanStoredMedia('website_media', $mediaId))->handle(app(MalwareScanner::class));
     $row = DB::table('organisation_website_media')->where('public_id', $mediaId)->first();
     expect($row->mime_type)->toBe('image/webp')->and($row->width_px)->toBe(120)->and($row->height_px)->toBe(80);
     Storage::disk('website')->assertExists($row->storage_key);
@@ -234,6 +277,7 @@ it('normalizes and stores uploaded website photos privately and serves only appr
         'kind' => 'fleet', 'title' => 'Medium van', 'alt_text' => 'Replacement medium moving van', 'image' => UploadedFile::fake()->image('replacement.png', 120, 80),
     ])->assertCreated();
     $replacementId = $replacement->json('data.id');
+    (new ScanStoredMedia('website_media', $replacementId))->handle(app(MalwareScanner::class));
     $this->postJson('/api/v1/organisations/'.$organisation->public_id.'/website/media/'.$replacementId.'/approve', [])->assertOk();
     $this->deleteJson('/api/v1/organisations/'.$organisation->public_id.'/website/media/'.$mediaId)->assertNoContent();
     $this->get('/api/v1/public/websites/'.$hostname.'/media/'.$replacementId)->assertOk();
@@ -259,10 +303,42 @@ it('keeps website publication and media scanning locked in production', function
     $this->app['env'] = 'production';
     config(['websites.production_publication_enabled' => false, 'websites.production_media_enabled' => false]);
     $this->actingAs($owner, 'web');
+    $token = str_repeat('a', 40);
+    $this->withSession(['_token' => $token])->withHeader('X-CSRF-TOKEN', $token);
 
     $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', ['status' => 'published'])->assertStatus(503);
     $this->post('/api/v1/organisations/'.$organisation->public_id.'/website/media', [
         'kind' => 'hero', 'title' => 'Hero', 'alt_text' => 'A moving van', 'image' => UploadedFile::fake()->image('hero.png', 120, 80),
     ])->assertUnprocessable();
     $this->getJson('/api/v1/public/websites/resolve?hostname=locked.example.test')->assertNotFound();
+});
+
+it('requires verified tenant domains, approved content, contact details and clean approved media for production publication', function (): void {
+    [$owner, $organisation] = activeWebsiteOrganisation('Publication Requirements', 'publication-requirements');
+    DB::table('organisations')->where('id', $organisation->getKey())->update(['contact_email' => 'moves@example.test']);
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'status' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
+    $this->app['env'] = 'production';
+    config(['websites.production_publication_enabled' => true, 'websites.platform_domain' => '']);
+    $this->actingAs($owner, 'web');
+    $token = str_repeat('b', 40);
+    $this->withSession(['_token' => $token])->withHeader('X-CSRF-TOKEN', $token);
+
+    $content = ['status' => 'published', 'privacy_content' => 'Approved privacy information.',
+        'terms_content' => 'Approved terms.', 'cancellation_content' => 'Approved cancellation information.'];
+    $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', $content)->assertUnprocessable();
+    $hostname = 'publication-'.Str::lower(Str::random(8)).'.example.test';
+    DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(),
+        'verification_token_hash' => hash('sha256', 'published-proof'), 'verified_at' => now(), 'is_active' => true,
+        'is_primary' => true, 'created_at' => now(), 'updated_at' => now()]);
+
+    $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', $content)->assertOk()
+        ->assertJsonPath('data.status', 'published');
+    $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', ['privacy_content' => null])->assertUnprocessable();
+    $this->assertDatabaseHas('organisation_website_settings', ['organisation_id' => $organisation->getKey(), 'status' => 'published', 'privacy_content' => 'Approved privacy information.']);
+    DB::table('organisation_website_media')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(),
+        'kind' => 'hero', 'title' => 'Unsafe hero image', 'alt_text' => 'An unscanned image', 'storage_key' => 'quarantine/test.upload',
+        'mime_type' => 'image/webp', 'width_px' => 100, 'height_px' => 100, 'size_bytes' => 10,
+        'status' => 'approved', 'scanner_status' => 'infected', 'uploaded_by_user_id' => $owner->getKey(), 'created_at' => now(), 'updated_at' => now()]);
+    $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', ['status' => 'draft'])->assertOk();
+    $this->patchJson('/api/v1/organisations/'.$organisation->public_id.'/website', $content)->assertUnprocessable();
 });

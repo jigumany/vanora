@@ -19,8 +19,25 @@ class PlatformOrganisationController extends Controller
     public function index(Request $request): JsonResponse
     {
         Gate::authorize('viewAny', Organisation::class);
+        $filters = $request->validate([
+            'search' => ['sometimes', 'string', 'max:120'],
+            'status' => ['sometimes', 'string', 'in:active,suspended'],
+            'verification_status' => ['sometimes', 'string', 'in:draft,submitted,under_review,more_information_required,approved,rejected'],
+            'per_page' => ['sometimes', 'integer', 'min:1', 'max:100'],
+        ]);
+        $query = Organisation::query()->orderByDesc('created_at');
+        if (isset($filters['search'])) {
+            $search = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $filters['search']).'%';
+            $query->where(fn ($builder) => $builder->where('name', 'ilike', $search)->orWhere('slug', 'ilike', $search));
+        }
+        if (isset($filters['status'])) {
+            $query->where('status', $filters['status']);
+        }
+        if (isset($filters['verification_status'])) {
+            $query->where('verification_status', $filters['verification_status']);
+        }
 
-        return OrganisationResource::collection(Organisation::query()->orderByDesc('created_at')->paginate(20))->response();
+        return OrganisationResource::collection($query->paginate($filters['per_page'] ?? 20)->withQueryString())->response();
     }
 
     public function show(Request $request, string $organisationId): OrganisationResource

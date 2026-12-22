@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import { CookiePreferences } from '@/components/cookie-preferences';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -8,5 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en-GB"><body>{children}</body></html>;
+  return <html lang="en-GB"><body>{children}<CookiePreferences /></body></html>;
 }

@@ -1,0 +1,7 @@
+# Database query and performance review
+
+The isolated acceptance runner calls `php artisan platform:benchmark-isolated` only after the Pest suite. The command refuses to run outside `APP_ENV=testing` on database `vanora_test`; it generates synthetic accounts, tenant organisations and audit events in that disposable database, refreshes PostgreSQL statistics, and reports `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` plans for tenant/platform audit pagination, membership lookup and customer account lookup. It never writes to the development or production database.
+
+The local dataset defaults to 10,000 users, 100 organisations and 20,000 audit events. These are reproducible engineering measurements, not production-scale guarantees. Record the final command output and elapsed plans in the Phase 08 ledger after the isolated run. The additive audit timeline indexes support the actual tenant and platform audit ordering; fleet, workforce, availability, quote, booking, spatial and outbox access paths already have scoped or purpose-built indexes in their owning migrations.
+
+Do not add indexes based only on hypothetical query shapes. Re-run this isolated review and inspect `EXPLAIN ANALYZE` before proposing additional indexes, considering tenant selectivity, write amplification and storage overhead. Production query latency and throughput still require measurements in the selected hosting environment.

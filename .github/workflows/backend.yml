@@ -1,9 +1,9 @@
 name: Backend quality
 on:
   push:
-    paths: ['apps/api/**', '.github/workflows/backend.yml']
+    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml']
   pull_request:
-    paths: ['apps/api/**', '.github/workflows/backend.yml']
+    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml']
 jobs:
   quality:
     runs-on: ubuntu-latest
@@ -21,6 +21,12 @@ jobs:
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s --health-timeout 5s --health-retries 10
+      clamav:
+        image: clamav/clamav:1.4.7
+        ports: ['3310:3310']
+        options: >-
+          --health-cmd "clamdscan --ping=2 /etc/hosts >/dev/null 2>&1"
+          --health-interval 30s --health-timeout 10s --health-start-period 180s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
@@ -28,6 +34,8 @@ jobs:
           php-version: '8.4'
           extensions: intl,pdo_pgsql,redis,pcntl,zip
       - run: composer validate --strict
+        working-directory: apps/api
+      - run: composer audit --locked
         working-directory: apps/api
       - run: composer install --no-interaction --prefer-dist --no-progress
         working-directory: apps/api
@@ -38,8 +46,41 @@ jobs:
         env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora_test, DB_USERNAME: vanora, DB_PASSWORD: vanora}
       - run: php artisan test
         working-directory: apps/api
-        env: {DB_CONNECTION: pgsql, DB_HOST: 127.0.0.1, DB_PORT: 5432, DB_DATABASE: vanora_test, DB_USERNAME: vanora, DB_PASSWORD: vanora, REDIS_HOST: 127.0.0.1}
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: vanora_test
+          DB_USERNAME: vanora
+          DB_PASSWORD: vanora
+          REDIS_HOST: 127.0.0.1
+          CLAMD_HOST: 127.0.0.1
+          CLAMD_PORT: 3310
+          CLAMD_INTEGRATION_TESTS: "true"
       - run: ./vendor/bin/pint --test
         working-directory: apps/api
       - run: ./vendor/bin/phpstan analyse --memory-limit=1G
         working-directory: apps/api
+      - name: Validate development Compose configuration
+        run: docker compose config --quiet
+      - name: Validate production Compose configuration
+        run: docker compose -f compose.production.yaml config --quiet
+        env:
+          APP_KEY: base64:Y2ktb25seS1ub24tcHJvZHVjdGlvbi1rZXk=
+          APP_URL: https://vanora.invalid
+          POSTGRES_PASSWORD: ci-not-a-production-secret
+          REDIS_PASSWORD: ci-not-a-production-secret
+          VANORA_RELEASE: ci
+          SANCTUM_STATEFUL_DOMAINS: vanora.invalid
+          MAIL_HOST: mail.invalid
+          MAIL_USERNAME: ci
+          MAIL_PASSWORD: ci-only
+          MAIL_FROM_ADDRESS: no-reply@vanora.invalid
+          TLS_ISSUER_EMAIL: no-reply@vanora.invalid
+          WEBSITE_PLATFORM_DOMAIN: vanora.invalid
+      - name: Build production API image
+        run: docker build --file infrastructure/docker/php/Dockerfile.production --tag vanora-api:ci .
+      - name: Build production web image
+        run: docker build --file infrastructure/docker/web/Dockerfile.production --tag vanora-web:ci .
+      - name: Validate restricted Caddy configuration
+        run: docker run --rm --env TLS_ISSUER_EMAIL=no-reply@vanora.invalid --volume "$PWD/infrastructure/docker/caddy:/etc/caddy:ro" caddy:2.11.9-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

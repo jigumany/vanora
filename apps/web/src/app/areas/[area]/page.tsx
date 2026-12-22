@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { resolvePublicWebsite } from '@/lib/website';
 
@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ area: str
   if (!result) return { title: 'Service area not found', robots: { index: false, follow: false } };
   const title = `${result.area.name} transport services | ${result.site.name}`;
   const description = `${result.site.name} provides transport services for ${result.area.name}. Collection and delivery postcodes are checked against configured coverage when you request a quote.`;
-  const base = process.env.NODE_ENV === 'production' && !result.site.preview ? `https://${result.site.hostname}` : undefined;
+  const base = process.env.NODE_ENV === 'production' && !result.site.preview ? `https://${result.site.primary_hostname}` : undefined;
   return { title, description, alternates: base ? { canonical: `/areas/${areaSlug}` } : undefined,
     openGraph: { title, description, type: 'website', ...(base ? { url: `/areas/${areaSlug}` } : {}) },
     robots: result.site.preview ? { index: false, follow: false } : undefined,
@@ -34,6 +34,8 @@ export default async function ServiceAreaPage({ params }: { params: Promise<{ ar
   const { area: areaSlug } = await params;
   const result = await areaForCurrentHost(areaSlug);
   if (!result) notFound();
+  const host = (await headers()).get('host')?.replace(/:\d+$/, '').toLowerCase();
+  if (process.env.NODE_ENV === 'production' && !result.site.preview && host !== result.site.primary_hostname) redirect(`https://${result.site.primary_hostname}/areas/${areaSlug}`);
   const work = result.area.purpose === 'both' ? 'collection and delivery' : result.area.purpose;
   return <main className="mva-site mva-info-page" data-palette={result.site.brand_palette}>
     <header className="mva-nav"><Link className="mva-wordmark" href="/"><span>{result.site.name.toUpperCase()}</span><small>{result.site.service_area_label || 'LOCAL & LONG DISTANCE'}</small></Link><Link className="mva-button mva-button-blue" href="/quote">Get a quote →</Link></header>

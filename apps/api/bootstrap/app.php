@@ -6,6 +6,7 @@ use App\Http\Middleware\EnsureActiveUser;
 use App\Http\Middleware\RequestCorrelationId;
 use App\Http\Middleware\RequirePlatformMfa;
 use App\Http\Middleware\ResolveOrganisationContext;
+use App\Http\Middleware\SecurityResponseHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -21,6 +22,7 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->prepend(AllowPublishedWebsiteStatefulDomain::class);
         $middleware->append(RequestCorrelationId::class);
+        $middleware->append(SecurityResponseHeaders::class);
         $middleware->statefulApi();
         $middleware->alias([
             'tenant.organisation' => ResolveOrganisationContext::class,

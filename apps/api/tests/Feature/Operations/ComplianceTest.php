@@ -2,6 +2,8 @@
 
 use App\Domains\Eligibility\CheckDocuments;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Security\Jobs\ScanStoredMedia;
+use App\Domains\Security\MalwareScanner;
 use App\Models\AccessRole;
 use App\Models\Permission;
 use App\Models\User;
@@ -38,6 +40,7 @@ it('configures tenant document requirements and applies verified expiry to eligi
     $uploaded = $this->post($this->base.'/compliance-documents', ['document_type_id' => $type, 'subject_type' => 'organisation', 'subject_id' => $this->organisation->public_id, 'issued_on' => now()->subYear()->toDateString(), 'expires_on' => now()->addDays(20)->toDateString(), 'file' => $file])->assertCreated();
     $document = $uploaded->json('data.id');
     expect(app(CheckDocuments::class)->reasons($this->organisation->getKey(), 'organisation', $this->organisation->getKey()))->toBe(['DOCUMENT_REQUIRED']);
+    (new ScanStoredMedia('compliance_document', $document))->handle(app(MalwareScanner::class));
     $this->postJson($this->base.'/compliance-documents/'.$document.'/review', ['decision' => 'verified'])->assertOk();
     expect(app(CheckDocuments::class)->reasons($this->organisation->getKey(), 'organisation', $this->organisation->getKey()))->toBe([]);
     $this->get($this->base.'/compliance-documents/'.$document.'/download')->assertOk();

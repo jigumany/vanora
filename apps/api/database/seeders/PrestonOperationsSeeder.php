@@ -34,16 +34,49 @@ class PrestonOperationsSeeder extends Seeder
             throw new RuntimeException('Set VANORA_DEMO_OWNER_EMAIL to an existing verified development account.');
         }
 
-        $demo = $this->organisation($owner, 'vanora-preston-demo', 'Vanora Preston Demo');
-        $this->organisation($owner, 'vanora-isolation-demo', 'Vanora Isolation Demo');
+        $demo = $this->organisation($owner, 'vanora-preston-demo', 'Man with a Van — Preston & Lancashire (Demo)');
+        if (! Organisation::query()->where('slug', 'vanora-isolation-demo')->exists()) {
+            $this->organisation($owner, 'vanora-isolation-demo', 'Vanora Isolation Demo');
+        }
         $this->seedOperations($demo, $owner);
+        $this->seedWebsiteDraft($demo);
+    }
+
+    private function seedWebsiteDraft(Organisation $organisation): void
+    {
+        if (DB::table('organisation_website_settings')->where('organisation_id', $organisation->getKey())->exists()) {
+            return;
+        }
+
+        DB::table('organisation_website_settings')->insert([
+            'organisation_id' => $organisation->getKey(),
+            'brand_name' => 'Man with a Van — Preston & Lancashire (Demonstration)',
+            'service_area_label' => 'Preston and surrounding Lancashire areas (illustrative)',
+            'tagline' => 'A fictional development preview for Vanora platform demonstrations.',
+            'headline' => 'A demonstration moving and delivery service',
+            'supporting_text' => 'This unpublished demo contains fictional services, vehicles, schedules and prices. Replace every detail with business-approved information before launch.',
+            'brand_palette' => 'mva_blue_lime',
+            'meta_description' => 'Unpublished demonstration website. All business information is fictional.',
+            'contact_email' => 'demo@vanora.test',
+            'about_content' => 'DEMONSTRATION ONLY. This tenant and all sample services, fleet, availability, rates and quotations are fictional software fixtures. No real transport service is offered.',
+            'privacy_content' => 'Demonstration content only; replace with a business and legal reviewer approved privacy notice before publication.',
+            'terms_content' => 'Demonstration content only; replace with approved terms, cancellation information and payment arrangements before publication.',
+            'cancellation_content' => 'DEMONSTRATION ONLY. No real cancellation policy is represented. Replace this text with business-owner and legal-review approved cancellation information before launch.',
+            'status' => 'draft',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
     }
 
     private function organisation(User $owner, string $slug, string $name): Organisation
     {
         $existing = Organisation::query()->where('slug', $slug)->first();
         if ($existing) {
-            if ((int) $existing->created_by !== $owner->getKey()) {
+            $isActiveOwner = OrganisationMembership::query()->where('organisation_id', $existing->getKey())
+                ->where('user_id', $owner->getKey())->where('status', 'active')
+                ->whereHas('role', fn ($query) => $query->where('key', 'organisation.owner'))
+                ->exists();
+            if ((int) $existing->created_by !== $owner->getKey() && ! $isActiveOwner) {
                 throw new RuntimeException("Reserved demo organisation {$slug} belongs to another account.");
             }
 
@@ -70,16 +103,33 @@ class PrestonOperationsSeeder extends Seeder
                     throw new RuntimeException("Required demo vehicle category {$typeCode} is missing; run the operational catalogue seeder first.");
                 }
             }
-            foreach (['man-with-a-van', 'furniture-delivery', 'student-removals', 'small-house-removals', 'appliance-delivery'] as $code) {
+            $serviceCodes = ['single-item-delivery', 'furniture-delivery', 'small-house-removals', 'student-removals',
+                'office-relocations', 'marketplace-collection', 'business-delivery', 'small-part-load-removals'];
+            foreach ($serviceCodes as $displayOrder => $code) {
                 $service = TransportService::query()->where('code', $code)->where('is_active', true)->first();
                 if (! $service) {
                     continue;
                 }
                 $organisationService = OrganisationService::query()->firstOrNew(['organisation_id' => $orgId, 'transport_service_id' => $service->getKey()]);
                 if (! $organisationService->exists) {
-                    $organisationService->forceFill(['organisation_id' => $orgId, 'transport_service_id' => $service->getKey(), 'is_enabled' => true, 'minimum_crew_size' => 1])->save();
+                    $organisationService->forceFill(['organisation_id' => $orgId, 'transport_service_id' => $service->getKey(), 'is_enabled' => true,
+                        'minimum_crew_size' => 1, 'website_visible' => true, 'website_title' => $service->name,
+                        'website_display_order' => $displayOrder, 'public_description' => 'Illustrative service content. Confirm the actual scope, availability and price with the provider before booking.'])->save();
                 }
                 $organisationService->vehicleTypes()->syncWithoutDetaching($vehicleTypes->pluck('id'));
+                foreach ([
+                    'medium-van' => ['Medium demo van', 'Illustrative small-load category', []],
+                    'large-van' => ['Large demo van', 'Illustrative furniture category', ['securing straps (illustrative)']],
+                    'luton-van' => ['Luton demo van', 'Illustrative larger-load category', ['tail lift (illustrative)']],
+                ] as $typeCode => [$title, $capacity, $equipment]) {
+                    $type = $vehicleTypes->get($typeCode);
+                    if ($type) {
+                        DB::table('organisation_service_vehicle_types')->where('organisation_service_id', $organisationService->getKey())
+                            ->where('vehicle_type_id', $type->getKey())->update(['website_title' => $title, 'website_capacity_label' => $capacity,
+                                'website_description' => 'Fictional local demo vehicle category. Suitability and availability are checked after inventory confirmation.',
+                                'website_equipment' => json_encode($equipment, JSON_THROW_ON_ERROR), 'website_display_order' => (int) ($type->display_order ?? 0)]);
+                    }
+                }
             }
             if (! DB::table('service_areas')->where('organisation_id', $orgId)->exists()) {
                 DB::table('service_areas')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId, 'depot_id' => $depot->getKey(), 'name' => 'Preston local radius', 'coverage_type' => 'radius', 'purpose' => 'both', 'radius_metres' => 25000, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
@@ -94,7 +144,9 @@ class PrestonOperationsSeeder extends Seeder
                 $vehicle = Vehicle::query()->where('organisation_id', $orgId)->where('registration_number', $registration)->first();
                 if (! $vehicle) {
                     $vehicle = new Vehicle;
-                    $vehicle->forceFill(['organisation_id' => $orgId, 'depot_id' => $depot->getKey(), 'vehicle_type_id' => $vehicleTypes->get($typeCode)->getKey(), 'registration_number' => $registration, 'manufacturer' => 'Illustrative', 'model' => 'Demo '.$typeCode, 'status' => 'active', 'capacity_verified' => true, 'internal_length_mm' => $length, 'internal_width_mm' => $width, 'internal_height_mm' => $height, 'door_width_mm' => (int) ($width - 200), 'door_height_mm' => (int) ($height - 200), 'usable_payload_grams' => $payload, 'gross_vehicle_weight_grams' => 3500000, 'notes' => 'Fictional development fixture; measurements are illustrative and not for operational use.'])->save();
+                    $vehicle->forceFill(['organisation_id' => $orgId, 'depot_id' => $depot->getKey(), 'vehicle_type_id' => $vehicleTypes->get($typeCode)->getKey(), 'registration_number' => $registration, 'manufacturer' => 'Illustrative', 'model' => 'Demo '.$typeCode, 'status' => 'active', 'capacity_verified' => true, 'internal_length_mm' => $length, 'internal_width_mm' => $width, 'internal_height_mm' => $height, 'door_width_mm' => (int) ($width - 200), 'door_height_mm' => (int) ($height - 200), 'usable_payload_grams' => $payload, 'gross_vehicle_weight_grams' => 3500000, 'website_visible' => true, 'notes' => 'Fictional development fixture; measurements are illustrative and not for operational use.'])->save();
+                } else {
+                    $vehicle->forceFill(['website_visible' => true])->save();
                 }
                 $fleet[$registration] = $vehicle;
             }
@@ -110,8 +162,17 @@ class PrestonOperationsSeeder extends Seeder
             }
             $profiles = [];
             $profiles[] = [$membership, $vehicle, true, true];
-            foreach ([['demo-driver-one@vanora.test', 'Demo', 'Driver One', $fleet['DEMO-VAN-02'], true], ['demo-driver-two@vanora.test', 'Demo', 'Driver Two', $fleet['DEMO-VAN-03'], true], ['demo-loader@vanora.test', 'Demo', 'Loader', $vehicle, false]] as [$demoEmail, $firstName, $lastName, $defaultVehicle, $canDrive]) {
-                $demoUser = User::query()->firstOrCreate(['email' => $demoEmail], ['name' => $firstName.' '.$lastName, 'first_name' => $firstName, 'last_name' => $lastName, 'password' => Hash::make(Str::random(64))]);
+            foreach ([['demo-driver-one@vanora.test', 'Demo', 'Driver One', $fleet['DEMO-VAN-02'], true, Hash::make(Str::random(64))], ['demo-driver-two@vanora.test', 'Demo', 'Driver Two', $fleet['DEMO-VAN-03'], true, Hash::make(Str::random(64))], ['demo-loader@vanora.test', 'Demo', 'Loader', $vehicle, false, Hash::make(Str::random(64))], ['driver@manwithavan.test', 'Man with a Van', 'Demo Driver', $fleet['DEMO-VAN-02'], true, (string) env('VANORA_DEMO_DRIVER_PASSWORD', '')]] as [$demoEmail, $firstName, $lastName, $defaultVehicle, $canDrive, $demoPassword]) {
+                if ($demoPassword === '' || strlen($demoPassword) < 20) {
+                    throw new RuntimeException('Configure VANORA_DEMO_DRIVER_PASSWORD with at least 20 characters in the ignored local environment file.');
+                }
+                $demoUser = User::query()->where('email', $demoEmail)->first();
+                if ($demoUser === null) {
+                    $demoUser = new User;
+                    $demoUser->forceFill(['public_id' => (string) Str::ulid(), 'email' => $demoEmail, 'name' => $firstName.' '.$lastName,
+                        'first_name' => $firstName, 'last_name' => $lastName, 'password' => $demoPassword]);
+                    $demoUser->save();
+                }
                 if ($demoUser->wasRecentlyCreated) {
                     $demoUser->forceFill(['email_verified_at' => now(), 'status' => 'active'])->save();
                 } elseif ($demoUser->first_name !== $firstName || $demoUser->last_name !== $lastName
@@ -119,7 +180,12 @@ class PrestonOperationsSeeder extends Seeder
                     throw new RuntimeException("Reserved demo account {$demoEmail} already exists with operator-managed details; refusing to change it.");
                 }
                 $role = AccessRole::query()->where('key', $canDrive ? 'organisation.driver' : 'organisation.dispatcher')->firstOrFail();
-                $demoMembership = OrganisationMembership::query()->firstOrCreate(['organisation_id' => $orgId, 'user_id' => $demoUser->getKey()], ['role_id' => $role->getKey(), 'status' => 'active', 'joined_at' => now()]);
+                $demoMembership = OrganisationMembership::query()->where('organisation_id', $orgId)->where('user_id', $demoUser->getKey())->first();
+                if ($demoMembership === null) {
+                    $demoMembership = new OrganisationMembership;
+                    $demoMembership->forceFill(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId,
+                        'user_id' => $demoUser->getKey(), 'role_id' => $role->getKey(), 'status' => 'active', 'joined_at' => now()])->save();
+                }
                 if ($demoMembership->status->value !== 'active' || (int) $demoMembership->role_id !== (int) $role->getKey()) {
                     throw new RuntimeException("Demo account {$demoEmail} has an operator-managed membership; refusing to change it.");
                 }
@@ -147,12 +213,12 @@ class PrestonOperationsSeeder extends Seeder
             }
             $maintenance = $fleet['DEMO-VAN-03'];
             if (! DB::table('availability_exceptions')->where('organisation_id', $orgId)->where('resource_type', 'vehicle')->where('resource_id', $maintenance->getKey())->where('reason', 'Demo planned maintenance')->exists()) {
-                DB::table('availability_exceptions')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId, 'resource_type' => 'vehicle', 'resource_id' => $maintenance->getKey(), 'kind' => 'unavailable', 'reason' => 'Demo planned maintenance', 'starts_at' => '2027-01-16 09:00:00+00', 'ends_at' => '2027-01-16 12:00:00+00', 'created_at' => now(), 'updated_at' => now()]);
+                DB::table('availability_exceptions')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId, 'resource_type' => 'vehicle', 'resource_id' => $maintenance->getKey(), 'kind' => 'unavailable', 'reason' => 'Demo planned maintenance', 'starts_at' => now()->addDays(30)->startOfDay(), 'ends_at' => now()->addDays(30)->startOfDay()->addHours(3), 'created_at' => now(), 'updated_at' => now()]);
             }
             $holiday = $profiles[1][0];
             $holidayProfile = WorkforceProfile::query()->where('organisation_id', $orgId)->where('membership_id', $holiday->getKey())->firstOrFail();
             if (! DB::table('availability_exceptions')->where('organisation_id', $orgId)->where('resource_type', 'workforce')->where('resource_id', $holidayProfile->getKey())->where('reason', 'Demo driver holiday')->exists()) {
-                DB::table('availability_exceptions')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId, 'resource_type' => 'workforce', 'resource_id' => $holidayProfile->getKey(), 'kind' => 'unavailable', 'reason' => 'Demo driver holiday', 'starts_at' => '2027-02-15 00:00:00+00', 'ends_at' => '2027-02-20 00:00:00+00', 'created_at' => now(), 'updated_at' => now()]);
+                DB::table('availability_exceptions')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $orgId, 'resource_type' => 'workforce', 'resource_id' => $holidayProfile->getKey(), 'kind' => 'unavailable', 'reason' => 'Demo driver holiday', 'starts_at' => now()->addDays(60)->startOfDay(), 'ends_at' => now()->addDays(65)->startOfDay(), 'created_at' => now(), 'updated_at' => now()]);
             }
             if (! DB::table('compliance_requirements')->where('organisation_id', $orgId)->exists()) {
                 foreach (['operator-insurance' => 'organisation', 'vehicle-insurance' => 'vehicle', 'driving-licence' => 'workforce'] as $code => $subject) {

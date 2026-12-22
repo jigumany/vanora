@@ -60,7 +60,8 @@ it('serializes simultaneous last-owner suspension attempts across independent Po
     $secondProcess = concurrencyWorker(['membership', (string) $organisation->getKey(), (string) $second->getKey(), (string) $firstMembership->getKey()]);
     $results = waitForChildren([$firstProcess, $secondProcess]);
 
-    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1)
+    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1,
+        collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
         ->and(OrganisationMembership::query()->where('organisation_id', $organisation->getKey())->where('role_id', $ownerRole->getKey())->where('status', 'active')->count())->toBe(1);
 });
 
@@ -82,7 +83,8 @@ it('accepts a single invitation once under concurrent independent PostgreSQL pro
     ];
     $results = waitForChildren($processes);
 
-    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1)
+    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1,
+        collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
         ->and(OrganisationMembership::query()->where('organisation_id', $organisation->getKey())->where('user_id', $recipient->getKey())->count())->toBe(1)
         ->and($invitation->fresh()->accepted_at)->not->toBeNull();
 });
@@ -105,7 +107,7 @@ it('enforces one monthly organisation analysis budget across concurrent PostgreS
     $this->seed(AccessControlSeeder::class);
     $owner = User::factory()->create(['email_verified_at' => now()]);
     $organisation = app(RegisterOrganisation::class)->handle($owner,
-        ['name' => 'Recognition Budget Concurrency', 'slug' => 'recognition-budget-concurrency', 'type' => 'transport_company'], null);
+        ['name' => 'Recognition Budget Concurrency', 'slug' => 'recognition-budget-'.Str::lower(Str::random(8)), 'type' => 'transport_company'], null);
     $service = TransportService::factory()->create();
     $quotes = [];
     foreach (['budget-one@example.test', 'budget-two@example.test'] as $email) {
@@ -115,7 +117,7 @@ it('enforces one monthly organisation analysis budget across concurrent PostgreS
         QuoteRequestImage::query()->create(['provider_organisation_id' => $organisation->getKey(), 'quote_request_id' => $quote->getKey(),
             'disk' => 'intelligence', 'prepared_storage_key' => 'prepared/fixture.jpg', 'mime_type' => 'image/jpeg',
             'file_size_bytes' => 100, 'content_sha256' => hash('sha256', $email), 'processing_status' => 'ready',
-            'security_status' => 'safe_reencoded', 'prepared_retention_expires_at' => now()->addDays(90)]);
+            'security_status' => 'scanner_approved', 'prepared_retention_expires_at' => now()->addDays(90)]);
         $quotes[] = $quote;
     }
     $environment = ['INTELLIGENCE_ORG_MONTHLY_ANALYSIS_LIMIT' => '1', 'INTELLIGENCE_PROVIDER' => 'fake'];
@@ -124,7 +126,8 @@ it('enforces one monthly organisation analysis budget across concurrent PostgreS
         concurrencyWorker(['inventory-analysis-start', (string) $quotes[1]->getKey(), 'two'], $environment),
     ];
     $results = waitForChildren($processes);
-    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1)
+    expect(collect($results)->filter(fn ($result) => $result->successful())->count())->toBe(1,
+        collect($results)->map(fn ($result) => $result->output().$result->errorOutput())->implode("\n"))
         ->and((int) DB::table('inventory_analysis_budgets')->where('scope_type', 'organisation')
             ->where('scope_key', (string) $organisation->getKey())->value('analysis_count'))->toBe(1);
 });

@@ -9,6 +9,9 @@ services:
     volumes:
       - ./:/var/www/html
       - api_vendor:/var/www/html/apps/api/vendor
+    env_file:
+      - path: ./apps/api/.env
+        required: false
     environment: &app-env
       HOME: /tmp
       COMPOSER_PROCESS_TIMEOUT: 1800
@@ -17,8 +20,10 @@ services:
       APP_KEY: ${APP_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:8000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
-      SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:3000,127.0.0.1:3000}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+      WEBSITE_PREVIEW_HOSTS: "${WEBSITE_PREVIEW_HOSTS:-}"
+      WEBSITE_PLATFORM_DOMAIN: "${WEBSITE_PLATFORM_DOMAIN:-}"
+      SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:-localhost:3000,127.0.0.1:3000,mva.localhost:3000}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000,http://mva.localhost:3000}
       SESSION_DOMAIN: ${SESSION_DOMAIN:-}
       SESSION_DRIVER: ${SESSION_DRIVER:-database}
       SESSION_SECURE_COOKIE: ${SESSION_SECURE_COOKIE:-false}
@@ -42,6 +47,10 @@ services:
       COMPLIANCE_REMINDER_DAYS: ${COMPLIANCE_REMINDER_DAYS:-30,7,1}
       VANORA_SEED_OPERATIONAL_DEMO: ${VANORA_SEED_OPERATIONAL_DEMO:-false}
       VANORA_DEMO_OWNER_EMAIL: ${VANORA_DEMO_OWNER_EMAIL:-}
+      VANORA_DEMO_OWNER_PASSWORD: ${VANORA_DEMO_OWNER_PASSWORD:-}
+      VANORA_DEMO_DRIVER_PASSWORD: ${VANORA_DEMO_DRIVER_PASSWORD:-}
+      VANORA_DEMO_CUSTOMER_EMAIL: ${VANORA_DEMO_CUSTOMER_EMAIL:-customer@manwithavan.test}
+      VANORA_DEMO_CUSTOMER_PASSWORD: ${VANORA_DEMO_CUSTOMER_PASSWORD:-}
       CAPACITY_CONSERVATIVE_PACKING_PERCENT: ${CAPACITY_CONSERVATIVE_PACKING_PERCENT:-70}
       CAPACITY_STAIRS_ADDITIONAL_CREW: ${CAPACITY_STAIRS_ADDITIONAL_CREW:-1}
       CAPACITY_MANUAL_REVIEW_ITEM_WEIGHT_GRAMS: ${CAPACITY_MANUAL_REVIEW_ITEM_WEIGHT_GRAMS:-}
@@ -72,11 +81,13 @@ services:
       INTELLIGENCE_ORIGINAL_RETENTION_DAYS: ${INTELLIGENCE_ORIGINAL_RETENTION_DAYS:-30}
       INTELLIGENCE_PREPARED_RETENTION_DAYS: ${INTELLIGENCE_PREPARED_RETENTION_DAYS:-90}
       INTELLIGENCE_RESULT_RETENTION_DAYS: ${INTELLIGENCE_RESULT_RETENTION_DAYS:-365}
-      INTELLIGENCE_MALWARE_SCANNER_AVAILABLE: ${INTELLIGENCE_MALWARE_SCANNER_AVAILABLE:-false}
       INTELLIGENCE_FAKE_SCENARIO: ${INTELLIGENCE_FAKE_SCENARIO:-success}
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
+      clamav: { condition: service_started }
     healthcheck:
       test: ["CMD-SHELL", "php artisan about --only=environment >/dev/null 2>&1"]
       interval: 60s
@@ -100,7 +111,7 @@ services:
     image: node:24.11.1-alpine3.22
     init: true
     working_dir: /workspace/apps/web
-    command: sh -c "corepack enable && corepack prepare pnpm@10.24.0 --activate && pnpm install --store-dir /pnpm/store --frozen-lockfile && pnpm dev --webpack --hostname 0.0.0.0"
+    command: sh -c "corepack enable && corepack prepare pnpm@10.24.0 --activate && pnpm install --store-dir /pnpm/store --frozen-lockfile && pnpm dev --hostname 0.0.0.0"
     ports: ["${WEB_PORT:-3000}:3000"]
     volumes:
       - ./:/workspace
@@ -112,7 +123,7 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       npm_config_store_dir: /pnpm/store
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://nginx/api/v1}
-      NEXT_PUBLIC_API_URL: ${API_BROWSER_URL:-/api/v1}
+      NEXT_PUBLIC_API_URL: ${API_BROWSER_URL:-http://localhost:8000/api/v1}
     depends_on:
       nginx: { condition: service_started }
     healthcheck:
@@ -171,6 +182,19 @@ services:
     environment: *app-env
     depends_on:
       api: { condition: service_started }
+  clamav:
+    image: clamav/clamav:1.4.7
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    expose:
+      - "3310"
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping=2 /etc/hosts >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
   mailpit:
     image: axllent/mailpit:v1.29.3
     ports: ["${MAILPIT_PORT:-8025}:8025"]
@@ -190,3 +214,4 @@ volumes:
   web_next:
   web_corepack:
   web_pnpm_store:
+  clamav_db:

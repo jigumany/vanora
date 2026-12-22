@@ -1,0 +1,20 @@
+{
+  "Rules": [
+    {
+      "ID": "vanora-postgres-backups-expire-after-35-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "vanora/postgres/" },
+      "Expiration": { "Days": 35 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 35 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    },
+    {
+      "ID": "vanora-media-backups-expire-after-35-days",
+      "Status": "Enabled",
+      "Filter": { "Prefix": "vanora/media/" },
+      "Expiration": { "Days": 35 },
+      "NoncurrentVersionExpiration": { "NoncurrentDays": 35 },
+      "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 7 }
+    }
+  ]
+}

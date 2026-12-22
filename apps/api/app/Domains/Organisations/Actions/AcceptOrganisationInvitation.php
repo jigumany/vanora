@@ -3,6 +3,8 @@
 namespace App\Domains\Organisations\Actions;
 
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Identity\Actions\RevokeUserSessions;
+use App\Domains\Identity\RequiresMfa;
 use App\Enums\MembershipStatus;
 use App\Enums\OrganisationStatus;
 use App\Enums\UserStatus;
@@ -16,20 +18,21 @@ use Illuminate\Validation\ValidationException;
 
 final class AcceptOrganisationInvitation
 {
-    public function __construct(private readonly RecordAuditEvent $audit) {}
+    public function __construct(private readonly RecordAuditEvent $audit, private readonly RequiresMfa $requiresMfa, private readonly RevokeUserSessions $revokeSessions) {}
 
     public function handle(User $user, string $invitationPublicId, string $token, ?string $correlationId): OrganisationMembership
     {
         $invitationSnapshot = OrganisationInvitation::query()->where('public_id', $invitationPublicId)->firstOrFail();
 
         return DB::transaction(function () use ($user, $invitationSnapshot, $token, $correlationId): OrganisationMembership {
+            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $organisation = Organisation::query()->whereKey($invitationSnapshot->organisation_id)->lockForUpdate()->firstOrFail();
             $invitation = OrganisationInvitation::query()->whereKey($invitationSnapshot->getKey())->where('organisation_id', $organisation->getKey())->lockForUpdate()->firstOrFail();
             abort_if(OrganisationStatus::tryFrom((string) $organisation->getRawOriginal('status')) !== OrganisationStatus::Active, 404);
             abort_if($invitation->accepted_at || $invitation->revoked_at || $invitation->expires_at->isPast(), 404);
             abort_unless(hash_equals($invitation->token_hash, hash('sha256', $token)), 404);
             abort_unless(UserStatus::tryFrom((string) $user->getRawOriginal('status')) === UserStatus::Active && $user->hasVerifiedEmail(), 403);
-            abort_unless(mb_strtolower(trim($user->email)) === mb_strtolower(trim($invitation->email)), 403);
+            abort_unless(mb_strtolower(trim($user->email)) === mb_strtolower(trim($invitation->email)), 404);
 
             $inviterMembership = OrganisationMembership::query()->where('organisation_id', $organisation->getKey())
                 ->where('user_id', $invitation->invited_by)->where('status', MembershipStatus::Active->value)->first();
@@ -55,6 +58,10 @@ final class AcceptOrganisationInvitation
                     'role_id' => $role->getKey(), 'status' => MembershipStatus::Active,
                     'joined_at' => now(), 'invited_by' => $invitation->invited_by,
                 ]);
+            }
+            if ($this->requiresMfa->check($user)) {
+                $user->forceFill(['two_factor_version' => (int) $user->two_factor_version + 1])->save();
+                $this->revokeSessions->handle($user);
             }
             $invitation->accepted_at = now();
             $invitation->save();

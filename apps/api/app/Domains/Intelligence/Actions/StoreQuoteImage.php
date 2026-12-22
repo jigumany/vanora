@@ -2,7 +2,7 @@
 
 namespace App\Domains\Intelligence\Actions;
 
-use App\Domains\Intelligence\Jobs\PrepareQuoteRequestImage;
+use App\Domains\Security\Jobs\ScanStoredMedia;
 use App\Models\QuoteRequest;
 use App\Models\QuoteRequestImage;
 use Illuminate\Http\UploadedFile;
@@ -72,7 +72,7 @@ final class StoreQuoteImage
                     'original_retention_expires_at' => now()->addDays((int) config('intelligence.original_retention_days')),
                     'prepared_retention_expires_at' => now()->addDays((int) config('intelligence.prepared_retention_days')),
                 ]);
-                PrepareQuoteRequestImage::dispatch($image->public_id)->onQueue((string) config('intelligence.analysis_queue'))->afterCommit();
+                ScanStoredMedia::dispatch('quote_image', $image->public_id)->afterCommit();
             } catch (Throwable $exception) {
                 Storage::disk($disk)->delete($key);
                 throw $exception;

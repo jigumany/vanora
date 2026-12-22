@@ -33,7 +33,7 @@ final class PrepareQuoteRequestImage implements ShouldBeUnique, ShouldQueue
     public function handle(): void
     {
         $image = QuoteRequestImage::query()->where('public_id', $this->imagePublicId)->first();
-        if ($image === null || $image->original_storage_key === null || $image->processing_status === 'ready') {
+        if ($image === null || $image->original_storage_key === null || $image->processing_status === 'ready' || $image->security_status !== 'scanner_approved') {
             return;
         }
         $image->forceFill(['processing_status' => 'preparing'])->save();
@@ -71,7 +71,7 @@ final class PrepareQuoteRequestImage implements ShouldBeUnique, ShouldQueue
             'width_px' => is_array($preparedSize) ? (int) $preparedSize[0] : $image->width_px,
             'height_px' => is_array($preparedSize) ? (int) $preparedSize[1] : $image->height_px,
             'processing_status' => 'ready',
-            'security_status' => app()->environment('production') ? 'quarantined' : 'safe_reencoded',
+            'security_status' => 'scanner_approved',
             'rejection_reason' => null,
         ])->save();
     }

@@ -80,19 +80,20 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
       await page.getByLabel(`Role for ${memberEmail}`).selectOption('organisation.administrator');
       row = page.getByRole('listitem').filter({ has: page.getByLabel(`Role for ${memberEmail}`) });
       await expect(row).toContainText('organisation.administrator');
+      await login(member, memberEmail);
     });
     await test.step('transfer ownership and enforce fresh permissions in both sessions', async () => {
       await page.getByLabel('Transfer ownership to').selectOption({ label: `${memberEmail} (organisation.administrator)` });
       await page.getByRole('button', { name: 'Transfer ownership', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Transfer ownership', exact: true })).toHaveCount(0);
       await member.bringToFront();
-      await member.reload();
+      await login(member, memberEmail);
       await member.getByLabel('Selected organisation').selectOption(organisationA);
       await member.getByLabel('Transfer ownership to').selectOption({ label: `${ownerEmail} (organisation.administrator)` });
       await member.getByRole('button', { name: 'Transfer ownership', exact: true }).click();
       await expect(member.getByRole('button', { name: 'Transfer ownership', exact: true })).toHaveCount(0);
       await page.bringToFront();
-      await page.reload();
+      await login(page, ownerEmail);
       await page.getByLabel('Selected organisation').selectOption(organisationA);
       await expect(page.getByRole('button', { name: 'Transfer ownership', exact: true })).toBeVisible();
     });

@@ -1,0 +1,16 @@
+# One-off browser smoke check against the existing development database.
+# It never starts, migrates, or seeds a database; browser sign-in sessions are
+# explicitly logged out after each account check.
+services:
+  local-demo-browser:
+    image: ${LOCAL_DEMO_BROWSER_IMAGE:-mcr.microsoft.com/playwright:v1.65.2-noble}
+    init: true
+    working_dir: /workspace/apps/web
+    volumes:
+      - ./:/workspace:ro
+      - ./verification-artifacts:/workspace/verification-artifacts
+      - web_node_modules:/workspace/apps/web/node_modules:ro
+    command: node e2e/run-local-demo.mjs
+    depends_on:
+      web: { condition: service_healthy }
+      nginx: { condition: service_healthy }

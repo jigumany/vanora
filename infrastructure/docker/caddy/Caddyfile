@@ -1,0 +1,17 @@
+{
+	email {$TLS_ISSUER_EMAIL}
+	on_demand_tls {
+		ask http://nginx/api/v1/public/websites/tls-authorize
+	}
+}
+
+http:// {
+	redir https://{http.request.host}{http.request.uri} permanent
+}
+
+https:// {
+	tls {
+		on_demand
+	}
+	reverse_proxy nginx:80
+}

@@ -15,6 +15,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -67,8 +68,14 @@ final class AnalyseInventoryRequest implements ShouldBeUnique, ShouldQueue
         if ($analysis === null || $analysis->images->isEmpty()) {
             return;
         }
-        if (app()->environment('production') && $analysis->images->contains(fn ($image): bool => $image->security_status !== 'scanner_approved')) {
+        if ($analysis->images->contains(fn ($image): bool => $image->security_status !== 'scanner_approved')) {
             $this->failAnalysis($analysis, 'malware_scan_required');
+
+            return;
+        }
+
+        if (Cache::has($this->circuitOpenKey())) {
+            $this->handleProviderFailure($analysis, 'provider_circuit_open', true);
 
             return;
         }
@@ -88,7 +95,12 @@ final class AnalyseInventoryRequest implements ShouldBeUnique, ShouldQueue
                 (string) config('intelligence.model'), (string) config('intelligence.prompt_version')));
             $validated = InventoryRecognitionSchema::validate($result->payload, $analysis->images->pluck('public_id')->all());
             $persist->handle($analysis, $validated, $result->providerRequestReference, $result->inputTokens, $result->outputTokens);
+            Cache::forget($this->circuitFailureKey());
+            Cache::forget($this->circuitOpenKey());
         } catch (InventoryVisionFailure $exception) {
+            if ($exception->retryable) {
+                $this->recordProviderFailure();
+            }
             $this->handleProviderFailure($analysis, $exception->classification, $exception->retryable);
             if ($exception->retryable && $analysis->attempt_count < $this->tries()) {
                 throw $exception;
@@ -136,5 +148,26 @@ final class AnalyseInventoryRequest implements ShouldBeUnique, ShouldQueue
             'image_count' => $analysis->images()->count(), 'input_tokens' => null, 'output_tokens' => null,
             'estimated_cost_microusd' => $analysis->estimated_cost_microusd, 'outcome' => 'failed', 'recorded_at' => now(),
         ]);
+    }
+
+    private function circuitFailureKey(): string
+    {
+        return 'intelligence:provider-failures:'.(string) config('intelligence.provider');
+    }
+
+    private function circuitOpenKey(): string
+    {
+        return 'intelligence:provider-circuit-open:'.(string) config('intelligence.provider');
+    }
+
+    private function recordProviderFailure(): void
+    {
+        $threshold = max(1, (int) config('intelligence.circuit_failure_threshold', 5));
+        $ttl = max(1, (int) config('intelligence.circuit_open_seconds', 60));
+        Cache::add($this->circuitFailureKey(), 0, $ttl);
+        $failures = (int) Cache::increment($this->circuitFailureKey());
+        if ($failures >= $threshold) {
+            Cache::put($this->circuitOpenKey(), true, now()->addSeconds($ttl));
+        }
     }
 }

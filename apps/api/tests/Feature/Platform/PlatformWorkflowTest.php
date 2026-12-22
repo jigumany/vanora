@@ -5,7 +5,9 @@ use App\Models\Organisation;
 use App\Models\OrganisationMembership;
 use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use PragmaRX\Google2FA\Google2FA;
 
 it('isolates platform roles and records authorised review and operational transitions', function (): void {
     $this->seed(AccessControlSeeder::class);
@@ -45,6 +47,7 @@ it('isolates platform roles and records authorised review and operational transi
 });
 
 it('fails closed for platform access in production when the user has no confirmed MFA', function (): void {
+    $this->disableTestMfaSessionSynthesis();
     $this->seed(AccessControlSeeder::class);
     config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
     $this->app['env'] = 'production';
@@ -56,6 +59,7 @@ it('fails closed for platform access in production when the user has no confirme
 });
 
 it('keeps production platform access closed even with a legacy MFA enrollment timestamp', function (): void {
+    $this->disableTestMfaSessionSynthesis();
     $this->seed(AccessControlSeeder::class);
     config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
     $this->app['env'] = 'production';
@@ -71,7 +75,11 @@ it('allows a super administrator to audit platform role assignment changes', fun
     config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
     $superAdmin = User::factory()->create();
     $superAdmin->platformRoles()->attach(AccessRole::query()->where('key', 'platform.super_administrator')->value('id'));
-    $target = User::factory()->create();
+    $target = User::factory()->create([
+        'two_factor_secret' => app(Google2FA::class)->generateSecretKey(),
+        'two_factor_confirmed_at' => now(),
+        'two_factor_recovery_codes' => ['0123456789ABCDEF0123456789ABCDEF'],
+    ]);
     $this->actingAs($superAdmin, 'web');
 
     $this->postJson("/api/v1/platform/users/{$target->public_id}/roles", ['role' => 'platform.customer_support'])->assertOk();
@@ -79,6 +87,29 @@ it('allows a super administrator to audit platform role assignment changes', fun
     $this->assertDatabaseHas('audit_events', ['action' => 'platform.role.assigned', 'actor_id' => $superAdmin->getKey()]);
     $this->deleteJson("/api/v1/platform/users/{$target->public_id}/roles/platform.customer_support")->assertOk();
     $this->assertDatabaseMissing('user_platform_roles', ['user_id' => $target->getKey()]);
+});
+
+it('records encrypted backup outcomes for the protected platform operations summary', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
+    $platformUser = User::factory()->create();
+    $platformUser->platformRoles()->attach(AccessRole::query()->where('key', 'platform.super_administrator')->value('id'));
+    $this->actingAs($platformUser, 'web');
+
+    $system = $this->getJson('/api/v1/platform/system')->assertOk()
+        ->assertJsonPath('data.backup_latest_status', 'never_run')
+        ->assertJsonPath('data.routing_failures_30d', 0)
+        ->assertJsonPath('data.failed_outbox_events', 0);
+    expect($system->json('data.horizon'))->toBeString()
+        ->and($system->json('data.scheduler'))->toBeString();
+    expect(Artisan::call('backups:record-run', ['run_id' => '20261218T120000Z', 'status' => 'success']))->toBe(0);
+    $success = $this->getJson('/api/v1/platform/system')->assertOk()->assertJsonPath('data.backup_latest_status', 'success');
+    expect($success->json('data.backup_last_success_at'))->toBeString();
+    expect(Artisan::call('backups:record-run', ['run_id' => '20261218T120100Z', 'status' => 'failed']))->toBe(0);
+    $latest = $this->getJson('/api/v1/platform/system')->assertOk()->assertJsonPath('data.backup_latest_status', 'failed');
+    expect($latest->json('data.backup_age_hours'))->toBeInt();
+    $this->assertDatabaseHas('audit_events', ['action' => 'platform.backup.success']);
+    $this->assertDatabaseHas('audit_events', ['action' => 'platform.backup.failed']);
 });
 
 it('prevents suspending the last usable owner and revokes sessions after safe suspension', function (): void {

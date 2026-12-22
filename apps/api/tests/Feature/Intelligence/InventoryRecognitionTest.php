@@ -13,6 +13,8 @@ use App\Domains\Intelligence\Providers\InventoryVisionFailure;
 use App\Domains\Intelligence\Providers\OpenAiInventoryVisionProvider;
 use App\Domains\Intelligence\Services\InventoryRecognitionSchema;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Security\Jobs\ScanStoredMedia;
+use App\Domains\Security\MalwareScanner;
 use App\Models\InventoryAnalysisRequest;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
@@ -24,6 +26,7 @@ use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -69,6 +72,7 @@ it('accepts a photo-only request and privately stores, prepares, analyzes, and c
     expect($image->disk)->toBe('intelligence')->and($image->original_storage_key)->not->toContain('living-room');
     expect(config('filesystems.disks.intelligence.visibility'))->toBe('private');
 
+    (new ScanStoredMedia('quote_image', $imageId))->handle(app(MalwareScanner::class));
     (new PrepareQuoteRequestImage($imageId))->handle();
     $this->actingAs($this->customer, 'web')->getJson('/api/v1/quote-requests/'.$this->requestId.'/images')->assertOk()
         ->assertJsonPath('data.0.processing_status', 'ready');
@@ -110,6 +114,7 @@ it('rejects reusing an idempotency key for a changed photograph set', function (
         $dimension = $filename === 'first.png' ? 32 : 33;
         $response = $this->actingAs($this->customer, 'web')->post('/api/v1/quote-requests/'.$this->requestId.'/images',
             ['image' => UploadedFile::fake()->image($filename, $dimension, 32)])->assertCreated();
+        (new ScanStoredMedia('quote_image', $response->json('data.id')))->handle(app(MalwareScanner::class));
         (new PrepareQuoteRequestImage($response->json('data.id')))->handle();
         if ($filename === 'first.png') {
             $this->actingAs($this->customer, 'web')->withHeader('Idempotency-Key', 'same-key')
@@ -121,6 +126,29 @@ it('rejects reusing an idempotency key for a changed photograph set', function (
         ->assertUnprocessable()->assertJsonValidationErrors('Idempotency-Key');
 });
 
+it('opens a bounded provider circuit after repeated retryable failures and skips provider calls while open', function (): void {
+    Cache::flush();
+    config(['intelligence.fake_scenario' => 'timeout', 'intelligence.max_attempts' => 3,
+        'intelligence.circuit_failure_threshold' => 1, 'intelligence.circuit_open_seconds' => 60]);
+    $upload = $this->actingAs($this->customer, 'web')->post('/api/v1/quote-requests/'.$this->requestId.'/images',
+        ['image' => UploadedFile::fake()->image('circuit.jpg', 32, 32)])->assertCreated();
+    (new ScanStoredMedia('quote_image', $upload->json('data.id')))->handle(app(MalwareScanner::class));
+    (new PrepareQuoteRequestImage($upload->json('data.id')))->handle();
+    $started = $this->actingAs($this->customer, 'web')->withHeader('Idempotency-Key', 'circuit-analysis')
+        ->postJson('/api/v1/quote-requests/'.$this->requestId.'/inventory-analyses', [])->assertStatus(202);
+    $analysisId = $started->json('data.id');
+    $job = new AnalyseInventoryRequest($analysisId);
+    try {
+        $job->handle(new FakeInventoryVisionProvider, app(PersistInventorySuggestions::class));
+        test()->fail('Expected the first provider timeout to be retryable.');
+    } catch (InventoryVisionFailure $failure) {
+        expect($failure->classification)->toBe('provider_timeout');
+    }
+    $job->handle(new FakeInventoryVisionProvider, app(PersistInventorySuggestions::class));
+    $analysis = InventoryAnalysisRequest::query()->where('public_id', $analysisId)->firstOrFail();
+    expect($analysis->status)->toBe('queued')->and($analysis->error_classification)->toBe('provider_circuit_open');
+});
+
 it('deduplicates byte-identical uploads and prevents another customer from listing private photos', function (): void {
     $this->actingAs($this->customer, 'web')->getJson('/api/v1/quote-requests/'.$this->requestId)->assertOk()
         ->assertJsonPath('data.inventory_confirmed', false);
@@ -129,8 +157,8 @@ it('deduplicates byte-identical uploads and prevents another customer from listi
     $second = $this->actingAs($this->customer, 'web')->post('/api/v1/quote-requests/'.$this->requestId.'/images', ['image' => $photo])->assertOk();
     expect($second->json('data.id'))->toBe($first->json('data.id'))->and($this->request->images()->count())->toBe(1);
     $other = User::factory()->create(['email_verified_at' => now()]);
-    $this->actingAs($other, 'sanctum')->getJson('/api/v1/quote-requests/'.$this->requestId)->assertNotFound();
-    $this->actingAs($other, 'sanctum')->getJson('/api/v1/quote-requests/'.$this->requestId.'/images')->assertNotFound();
+    $this->actingAs($other, 'web')->getJson('/api/v1/quote-requests/'.$this->requestId)->assertNotFound();
+    $this->actingAs($other, 'web')->getJson('/api/v1/quote-requests/'.$this->requestId.'/images')->assertNotFound();
 });
 
 it('accepts a verified guest credential only for its own request and keeps it out of image metadata', function (): void {

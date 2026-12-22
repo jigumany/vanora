@@ -1,0 +1,24 @@
+FROM php:8.4.15-fpm-bookworm
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git unzip libicu-dev libpq-dev libzip-dev libonig-dev libxml2-dev \
+    libjpeg62-turbo-dev libpng-dev libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install -j2 exif gd intl mbstring opcache pcntl pdo_pgsql zip \
+    && pecl install redis-6.2.0 \
+    && docker-php-ext-enable redis \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=composer:2.9.2 /usr/bin/composer /usr/bin/composer
+RUN groupadd --gid 1000 app && useradd --uid 1000 --gid app --create-home app
+WORKDIR /var/www/html/apps/api
+COPY --chown=app:app apps/api/composer.json apps/api/composer.lock ./
+RUN composer install --no-dev --no-interaction --prefer-dist --no-progress --no-scripts --optimize-autoloader
+COPY --chown=app:app apps/api/ ./
+RUN composer dump-autoload --no-dev --no-interaction --optimize --no-scripts \
+    && php artisan package:discover --ansi \
+    && mkdir -p storage/app/private storage/app/public storage/framework/cache storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && chmod -R ug+rwX storage bootstrap/cache
+COPY --chown=app:app infrastructure/docker/php/production-fpm.conf /usr/local/etc/php-fpm.d/zz-vanora.conf
+USER app
+EXPOSE 9000

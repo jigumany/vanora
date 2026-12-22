@@ -9,6 +9,8 @@ use App\Domains\Routing\ConfiguredFixtureRoutingProvider;
 use App\Domains\Routing\MapboxRoutingProvider;
 use App\Domains\Routing\RoutingProvider;
 use App\Domains\Routing\UnconfiguredRoutingProvider;
+use App\Domains\Security\ClamAvScanner;
+use App\Domains\Security\MalwareScanner;
 use App\Models\QuoteRequest;
 use App\Models\User;
 use App\Policies\QuoteRequestPolicy;
@@ -33,6 +35,7 @@ class AppServiceProvider extends ServiceProvider
                 : new ConfiguredFixtureRoutingProvider(is_array(config('routing.fixtures')) ? config('routing.fixtures') : []),
             default => new UnconfiguredRoutingProvider,
         });
+        $this->app->bind(MalwareScanner::class, ClamAvScanner::class);
         $this->app->bind(InventoryVisionProvider::class, fn (): InventoryVisionProvider => match (config('intelligence.provider')) {
             'openai' => new OpenAiInventoryVisionProvider,
             'fake' => app()->environment('production')

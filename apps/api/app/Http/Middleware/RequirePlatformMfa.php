@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -10,12 +11,12 @@ class RequirePlatformMfa
 {
     public function handle(Request $request, Closure $next): Response
     {
-        $verified = $request->user()?->getRawOriginal('two_factor_confirmed_at') !== null;
-        $nonproduction = app()->environment(['local', 'testing']);
-        $localBypass = (bool) config('vanora.allow_unverified_platform_access_in_nonproduction');
-        // Enrollment alone does not prove that this session passed an MFA challenge.
-        // Keep privileged production access closed until that lifecycle exists.
-        abort_unless($nonproduction && ($verified || $localBypass), 403, 'Verified multi-factor authentication is required for platform administration.');
+        $user = $request->user();
+        $verified = $user instanceof User && $user->two_factor_confirmed_at !== null && $request->hasSession()
+            && $request->session()->get('mfa.user_id') === $user->getKey()
+            && $request->session()->get('mfa.version') === (int) $user->two_factor_version
+            && (int) $request->session()->get('mfa.verified_at', 0) >= now()->subHours((int) config('mfa.session_max_hours'))->timestamp;
+        abort_unless($verified, 403, 'A completed MFA challenge in this session is required for platform administration.');
 
         return $next($request);
     }

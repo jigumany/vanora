@@ -21,6 +21,8 @@ $user->forceFill([
     'name' => 'Platform Browser', 'first_name' => 'Platform', 'last_name' => 'Browser',
     'password' => 'Vanora browser fixture 2026!',
     'email_verified_at' => now(), 'two_factor_confirmed_at' => now(),
+    'two_factor_secret' => 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', 'two_factor_recovery_codes' => [],
+    'two_factor_last_timestamp' => null, 'two_factor_version' => 1,
 ])->save();
 $role = AccessRole::query()->where('key', 'platform.super_administrator')->firstOrFail();
 $user->platformRoles()->syncWithoutDetaching([$role->getKey() => ['assigned_by' => $user->getKey()]]);

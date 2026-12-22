@@ -82,6 +82,8 @@ class User extends Authenticatable implements MustVerifyEmailContract
             'status' => UserStatus::class,
             'last_login_at' => 'datetime',
             'two_factor_confirmed_at' => 'datetime',
+            'two_factor_last_timestamp' => 'integer',
+            'two_factor_version' => 'integer',
             'two_factor_secret' => 'encrypted',
             'two_factor_recovery_codes' => 'encrypted:array',
         ];

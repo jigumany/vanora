@@ -7,6 +7,8 @@ return [
     'endpoint' => env('OPENAI_API_ENDPOINT', 'https://api.openai.com/v1/responses'),
     'timeout_seconds' => (int) env('INTELLIGENCE_TIMEOUT_SECONDS', 45),
     'max_attempts' => (int) env('INTELLIGENCE_MAX_ATTEMPTS', 3),
+    'circuit_failure_threshold' => (int) env('INTELLIGENCE_CIRCUIT_FAILURE_THRESHOLD', 5),
+    'circuit_open_seconds' => (int) env('INTELLIGENCE_CIRCUIT_OPEN_SECONDS', 60),
     'max_images_per_quote' => (int) env('INTELLIGENCE_MAX_IMAGES_PER_QUOTE', 10),
     'max_image_bytes' => (int) env('INTELLIGENCE_MAX_IMAGE_BYTES', 10 * 1024 * 1024),
     'max_image_pixels' => (int) env('INTELLIGENCE_MAX_IMAGE_PIXELS', 10_000_000),
@@ -26,7 +28,6 @@ return [
     'prompt_version' => 'transport-inventory-1',
     'schema_version' => '1',
     'use_fake_in_tests' => (bool) env('INTELLIGENCE_ALLOW_FAKE_IN_TESTS', true),
-    'production_scanner_available' => (bool) env('INTELLIGENCE_MALWARE_SCANNER_AVAILABLE', false),
     'fake_scenario' => env('INTELLIGENCE_FAKE_SCENARIO', 'success'),
     'analysis_queue' => env('INTELLIGENCE_QUEUE', 'default'),
     'synonyms' => [

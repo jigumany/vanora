@@ -1,0 +1,188 @@
+name: vanora-production
+services:
+  api:
+    networks: [app, data]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/php/Dockerfile.production
+    image: ${VANORA_API_IMAGE:-vanora/api}:${VANORA_RELEASE:?set VANORA_RELEASE to the immutable release tag}
+    restart: unless-stopped
+    environment: &application
+      APP_NAME: Vanora
+      APP_ENV: production
+      APP_DEBUG: "false"
+      APP_KEY: ${APP_KEY:?set APP_KEY from the secret manager}
+      APP_URL: ${APP_URL:?set APP_URL to the HTTPS origin}
+      FRONTEND_URL: ${APP_URL:?set APP_URL to the HTTPS origin}
+      LOG_CHANNEL: stderr
+      LOG_LEVEL: info
+      LOG_STDERR_FORMATTER: 'Monolog\Formatter\JsonFormatter'
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: ${POSTGRES_DB:-vanora}
+      DB_USERNAME: ${POSTGRES_USER:-vanora}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD from the secret manager}
+      CACHE_STORE: redis
+      QUEUE_CONNECTION: redis
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD from the secret manager}
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: "true"
+      SESSION_SAME_SITE: lax
+      SESSION_LIFETIME: "60"
+      SANCTUM_STATEFUL_DOMAINS: ${SANCTUM_STATEFUL_DOMAINS:?set the verified website host}
+      CORS_ALLOWED_ORIGINS: ${APP_URL:?set APP_URL to the HTTPS origin}
+      MAIL_MAILER: ${MAIL_MAILER:-smtp}
+      MAIL_HOST: ${MAIL_HOST:?set verified transactional mail host}
+      MAIL_PORT: ${MAIL_PORT:-587}
+      MAIL_USERNAME: ${MAIL_USERNAME:?set transactional mail username}
+      MAIL_PASSWORD: ${MAIL_PASSWORD:?set transactional mail password}
+      MAIL_SCHEME: ${MAIL_SCHEME:-tls}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?set verified transactional sender}
+      MAIL_FROM_NAME: Vanora
+      CLAMD_HOST: clamav
+      CLAMD_PORT: "3310"
+      MALWARE_SCAN_QUEUE: security
+      INTELLIGENCE_PROVIDER: ${INTELLIGENCE_PROVIDER:-openai}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_API_ENDPOINT: ${OPENAI_API_ENDPOINT:-https://api.openai.com/v1/responses}
+      INTELLIGENCE_MODEL: ${INTELLIGENCE_MODEL:-}
+      ROUTING_PROVIDER: ${ROUTING_PROVIDER:-mapbox}
+      MAPBOX_ACCESS_TOKEN: ${MAPBOX_ACCESS_TOKEN:-}
+      WEBSITE_PRODUCTION_PUBLICATION_ENABLED: "false"
+      WEBSITE_PRODUCTION_REVIEW_PUBLICATION_ENABLED: "false"
+      WEBSITE_PLATFORM_DOMAIN: ${WEBSITE_PLATFORM_DOMAIN:-}
+    volumes:
+      - api_storage:/var/www/html/apps/api/storage
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clamav: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "php", "artisan", "vanora:check-readiness"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+  horizon:
+    networks: [app, data]
+    image: ${VANORA_API_IMAGE:-vanora/api}:${VANORA_RELEASE:?set VANORA_RELEASE to the immutable release tag}
+    command: ["php", "artisan", "horizon"]
+    restart: unless-stopped
+    environment: *application
+    volumes:
+      - api_storage:/var/www/html/apps/api/storage
+    depends_on:
+      api: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clamav: { condition: service_started }
+  scheduler:
+    networks: [app, data]
+    image: ${VANORA_API_IMAGE:-vanora/api}:${VANORA_RELEASE:?set VANORA_RELEASE to the immutable release tag}
+    command: ["php", "artisan", "schedule:work"]
+    restart: unless-stopped
+    environment: *application
+    volumes:
+      - api_storage:/var/www/html/apps/api/storage
+    depends_on:
+      api: { condition: service_healthy }
+  web:
+    networks: [app]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/web/Dockerfile.production
+      args:
+        NEXT_PUBLIC_API_URL: /api/v1
+    image: ${VANORA_WEB_IMAGE:-vanora/web}:${VANORA_RELEASE:?set VANORA_RELEASE to the immutable release tag}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      API_INTERNAL_URL: http://nginx/api/v1
+      NEXT_PUBLIC_API_URL: /api/v1
+  nginx:
+    networks: [app]
+    image: nginx:1.29.4-alpine
+    restart: unless-stopped
+    expose: ["80"]
+    volumes:
+      - ./infrastructure/docker/nginx/production.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_started }
+  caddy:
+    networks: [edge, app]
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      TLS_ISSUER_EMAIL: ${TLS_ISSUER_EMAIL:?set TLS_ISSUER_EMAIL for ACME certificate notifications}
+    volumes:
+      - ./infrastructure/docker/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      nginx: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+  postgres:
+    networks: [data]
+    image: postgis/postgis:17-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vanora}
+      POSTGRES_USER: ${POSTGRES_USER:-vanora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD from the secret manager}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/010-postgis.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    expose: ["5432"]
+  redis:
+    networks: [data]
+    image: redis:7.4.3-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD from the secret manager}"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$REDIS_PASSWORD redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    expose: ["6379"]
+  clamav:
+    networks: [data]
+    image: clamav/clamav:1.4.7
+    restart: unless-stopped
+    volumes:
+      - clamav_db:/var/lib/clamav
+    expose: ["3310"]
+    healthcheck:
+      test: ["CMD-SHELL", "clamdscan --ping=2 /etc/hosts >/dev/null 2>&1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 180s
+volumes:
+  api_storage:
+  postgres_data:
+  redis_data:
+  clamav_db:
+  caddy_data:
+  caddy_config:
+networks:
+  edge:
+  app:
+  data:
+    internal: true

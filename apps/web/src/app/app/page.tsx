@@ -37,9 +37,8 @@ export default function ApplicationPage() {
     setBusy(true);
     try {
       await api('/organisations', { method: 'POST', body: JSON.stringify(Object.fromEntries(new FormData(event.currentTarget).entries())) });
-      setMessage('Organisation created with an owner membership.');
       form.reset();
-      await load();
+      window.location.assign('/mfa');
     } catch (error) {
       setMessage((error as Error).message);
     } finally { setBusy(false); }
@@ -89,6 +88,7 @@ export default function ApplicationPage() {
     </div>}
     {user && <section className="mt-8 max-w-lg rounded-xl border border-slate-200 bg-white p-5">
       <h2 className="text-xl font-semibold">Account security</h2>
+      <Link href="/mfa" className="mt-2 inline-block text-sm font-semibold text-blue-800 underline">Manage multi-factor authentication</Link>
       <form onSubmit={changePassword} className="mt-4 space-y-3">
         <label className="block text-sm">Current password<input name="current_password" type="password" autoComplete="current-password" required className="mt-1 block w-full rounded border p-2" /></label>
         <label className="block text-sm">New password<input name="password" type="password" autoComplete="new-password" minLength={12} required className="mt-1 block w-full rounded border p-2" /></label>

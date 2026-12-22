@@ -6,6 +6,7 @@ use App\Domains\AccessControl\OperationalPermissions;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
 use App\Domains\Compliance\DocumentAccess;
+use App\Domains\Security\Jobs\ScanStoredMedia;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Compliance\DocumentTypeRequest;
 use App\Http\Requests\Compliance\ReviewDocumentRequest;
@@ -78,11 +79,11 @@ class ComplianceDocumentController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User && $permissions->platform($user, 'platform.compliance.review'), 403);
         $data = $request->validated();
-        abort_if($data['decision'] === 'verified' && ! app()->environment('production') && ! Storage::disk('compliance')->exists((string) DB::table('compliance_documents')->where('public_id', $document)->value('storage_key')), 422, 'The document file is unavailable for review.');
 
         return DB::transaction(function () use ($request, $audit, $document, $data, $user) {
             $row = DB::table('compliance_documents')->where('public_id', $document)->lockForUpdate()->first() ?? abort(404);
             abort_unless($row->status === 'pending', 409);
+            abort_if($data['decision'] === 'verified' && $row->scanner_status !== 'clean', 409, 'The document must pass malware scanning before it can be verified.');
             DB::table('compliance_documents')->where('id', $row->id)->update(['status' => $data['decision'], 'reviewed_by' => $user->getKey(), 'reviewed_at' => now(), 'review_reason' => $data['reason'] ?? null, 'updated_at' => now()]);
             $audit->handle((int) $row->organisation_id, $user->getKey(), 'compliance-document.platform-reviewed', 'compliance_document', $document,
                 ['status' => $row->status], ['status' => $data['decision']], $request->attributes->get('request_id'), $data['reason'] ?? null);
@@ -95,8 +96,8 @@ class ComplianceDocumentController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User && $permissions->platform($user, 'platform.compliance.review'), 403);
-        $row = DB::table('compliance_documents')->where('public_id', $document)->first(['storage_key', 'original_filename', 'mime_type', 'organisation_id', 'status']) ?? abort(404);
-        abort_unless(Storage::disk('compliance')->exists($row->storage_key), 404);
+        $row = DB::table('compliance_documents')->where('public_id', $document)->first(['storage_key', 'original_filename', 'mime_type', 'organisation_id', 'status', 'scanner_status']) ?? abort(404);
+        abort_unless($row->scanner_status === 'clean' && Storage::disk('compliance')->exists($row->storage_key), 404);
         $audit->handle((int) $row->organisation_id, $user->getKey(), 'compliance-document.platform-downloaded', 'compliance_document', $document,
             null, ['status' => $row->status], $request->attributes->get('request_id'));
 
@@ -190,7 +191,6 @@ class ComplianceDocumentController extends Controller
 
     public function upload(UploadDocumentRequest $request, DocumentAccess $access, RecordAuditEvent $audit)
     {
-        abort_if(app()->environment('production'), 503, 'Secure document scanning is not configured for production uploads.');
         $context = $request->attributes->get(TenantContext::class);
         abort_unless($access->canUpload($context->user, $context), 403);
         $data = $request->validated();
@@ -220,7 +220,7 @@ class ComplianceDocumentController extends Controller
                 DB::table('compliance_documents')->insert(['public_id' => $id, 'organisation_id' => $context->organisation->getKey(), 'document_type_id' => $type->id,
                     'subject_type' => $data['subject_type'], 'subject_id' => $subjectId, 'storage_key' => $key,
                     'original_filename' => basename(str_replace('\\', '/', $file->getClientOriginalName())), 'mime_type' => $file->getMimeType(), 'size_bytes' => $file->getSize(),
-                    'sha256' => $sha256, 'status' => 'pending', 'issued_on' => $data['issued_on'] ?? null, 'expires_on' => $data['expires_on'] ?? null,
+                    'sha256' => $sha256, 'status' => 'pending', 'scanner_status' => 'pending', 'issued_on' => $data['issued_on'] ?? null, 'expires_on' => $data['expires_on'] ?? null,
                     'created_at' => now(), 'updated_at' => now()]);
                 $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'compliance-document.uploaded', 'compliance_document', $id, null, ['subject_type' => $data['subject_type'], 'subject_id' => $subjectId, 'document_type_id' => $type->id], $request->attributes->get('request_id'));
             });
@@ -228,6 +228,8 @@ class ComplianceDocumentController extends Controller
             Storage::disk('compliance')->delete($key);
             throw $error;
         }
+
+        ScanStoredMedia::dispatch('compliance_document', $id)->afterCommit();
 
         return response()->json(['data' => ['id' => $id, 'status' => 'pending']], 201);
     }
@@ -237,7 +239,7 @@ class ComplianceDocumentController extends Controller
         $context = $request->attributes->get(TenantContext::class);
         abort_unless($access->canDownload($context->user, $context), 403);
         $row = DB::table('compliance_documents')->where('organisation_id', $context->organisation->getKey())->where('public_id', $document)->first() ?? abort(404);
-        abort_unless(Storage::disk('compliance')->exists($row->storage_key), 404);
+        abort_unless($row->scanner_status === 'clean' && Storage::disk('compliance')->exists($row->storage_key), 404);
         $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'compliance-document.downloaded', 'compliance_document', $document, null, ['status' => $row->status], $request->attributes->get('request_id'));
 
         return Storage::disk('compliance')->download($row->storage_key, $row->original_filename, ['Content-Type' => $row->mime_type]);
@@ -248,11 +250,11 @@ class ComplianceDocumentController extends Controller
         $context = $request->attributes->get(TenantContext::class);
         abort_unless($access->canReview($context->user, $context), 403);
         $data = $request->validated();
-        abort_if($data['decision'] === 'verified' && ! app()->environment('production') && ! Storage::disk('compliance')->exists((string) DB::table('compliance_documents')->where('organisation_id', $context->organisation->getKey())->where('public_id', $document)->value('storage_key')), 422, 'The document file is unavailable for review.');
 
         return DB::transaction(function () use ($context, $request, $audit, $document, $data) {
             $row = DB::table('compliance_documents')->where('organisation_id', $context->organisation->getKey())->where('public_id', $document)->lockForUpdate()->first() ?? abort(404);
             abort_unless($row->status === 'pending', 409);
+            abort_if($data['decision'] === 'verified' && $row->scanner_status !== 'clean', 409, 'The document must pass malware scanning before it can be verified.');
             $update = ['status' => $data['decision'], 'reviewed_by' => $context->user->getKey(), 'reviewed_at' => now(), 'review_reason' => $data['reason'] ?? null, 'updated_at' => now()];
             if (array_key_exists('expires_on', $data)) {
                 $update['expires_on'] = $data['expires_on'];
@@ -267,7 +269,6 @@ class ComplianceDocumentController extends Controller
     public function replace(UploadDocumentRequest $request, DocumentAccess $access, RecordAuditEvent $audit, string $organisation, string $document)
     {
         $context = $request->attributes->get(TenantContext::class);
-        abort_if(app()->environment('production'), 503, 'Secure document scanning is not configured for production uploads.');
         abort_unless($access->canUpload($context->user, $context), 403);
         $data = $request->validated();
         $newId = (string) Str::ulid();
@@ -298,9 +299,10 @@ class ComplianceDocumentController extends Controller
                 DB::table('compliance_documents')->insert(['public_id' => $newId, 'organisation_id' => $context->organisation->getKey(), 'document_type_id' => $type->id,
                     'subject_type' => $data['subject_type'], 'subject_id' => $subjectId, 'storage_key' => $newKey,
                     'original_filename' => basename(str_replace('\\', '/', $file->getClientOriginalName())), 'mime_type' => $file->getMimeType(), 'size_bytes' => $file->getSize(),
-                    'sha256' => $sha256, 'status' => 'pending', 'issued_on' => $data['issued_on'] ?? null, 'expires_on' => $data['expires_on'] ?? null, 'created_at' => now(), 'updated_at' => now()]);
+                    'sha256' => $sha256, 'status' => 'pending', 'scanner_status' => 'pending', 'issued_on' => $data['issued_on'] ?? null, 'expires_on' => $data['expires_on'] ?? null, 'created_at' => now(), 'updated_at' => now()]);
                 DB::table('compliance_documents')->where('id', $old->id)->update(['status' => 'superseded', 'superseded_by_id' => DB::table('compliance_documents')->where('public_id', $newId)->value('id'), 'updated_at' => now()]);
                 $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'compliance-document.replaced', 'compliance_document', $old->public_id, ['status' => $old->status], ['status' => 'superseded', 'replacement_id' => $newId], $request->attributes->get('request_id'));
+                ScanStoredMedia::dispatch('compliance_document', $newId)->afterCommit();
 
                 return response()->json(['data' => ['id' => $newId, 'status' => 'pending']], 201);
             });

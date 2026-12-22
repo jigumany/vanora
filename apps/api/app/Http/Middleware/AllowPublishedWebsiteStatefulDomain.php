@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Domains\Websites\ResolvePublicWebsiteHost;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,10 +34,12 @@ final class AllowPublishedWebsiteStatefulDomain
                 ->where('organisation_website_domains.hostname', $host)->where('organisation_website_domains.is_active', true)
                 ->whereNotNull('organisation_website_domains.verified_at')->where('organisation_website_settings.status', 'published')
                 ->where('organisations.status', 'active')->where('organisations.verification_status', 'approved')->exists();
+            $published = $published || app(ResolvePublicWebsiteHost::class)->platformSubdomain($host) !== null;
         } catch (\Throwable) {
             return $next($request);
         }
         $previousStateful = config('sanctum.stateful', []);
+        $previousOrigins = config('cors.allowed_origins', []);
         if ($published) {
             $stateful = $previousStateful;
             if (! is_array($stateful)) {
@@ -44,12 +47,18 @@ final class AllowPublishedWebsiteStatefulDomain
             }
             $stateful = array_filter(array_map('trim', [...$stateful, $host]));
             config(['sanctum.stateful' => array_values(array_unique($stateful))]);
+            $origins = $previousOrigins;
+            if (! is_array($origins)) {
+                $origins = explode(',', (string) $origins);
+            }
+            config(['cors.allowed_origins' => array_values(array_unique([...$origins, $origin]))]);
         }
         try {
             return $next($request);
         } finally {
             if ($published) {
                 config(['sanctum.stateful' => $previousStateful]);
+                config(['cors.allowed_origins' => $previousOrigins]);
             }
         }
     }

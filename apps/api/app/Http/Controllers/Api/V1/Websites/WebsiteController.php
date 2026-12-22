@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1\Websites;
 use App\Domains\AccessControl\OperationalPermissions;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Websites\Actions\ValidateProductionWebsitePublication;
+use App\Domains\Websites\ResolvePublicWebsiteHost;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -22,10 +24,11 @@ final class WebsiteController
         abort_if($hostname === '', 404);
         $preview = config('websites.preview_hosts', []);
         if (! app()->environment('production') && is_array($preview) && isset($preview[$hostname])) {
-            $organisation = DB::table('organisations')->where('public_id', $preview[$hostname])->where('status', 'active')->where('verification_status', 'approved')->first();
+            abort_unless(str_ends_with($hostname, '.localhost'), 404);
+            $organisation = DB::table('organisations')->where('public_id', $preview[$hostname])->where('status', 'active')->first();
             abort_if($organisation === null, 404);
             $site = DB::table('organisation_website_settings')->where('organisation_id', $organisation->id)->first();
-            abort_if($site === null || $site->status !== 'published', 404);
+            abort_if($site === null, 404);
 
             return response()->json(['data' => $this->present($organisation, $site, $hostname, true)])->header('Cache-Control', 'private, no-store');
         }
@@ -42,9 +45,34 @@ final class WebsiteController
 
             return $this->present($organisation, $site, $hostname, false);
         });
+        if ($result === null) {
+            $platformHost = app(ResolvePublicWebsiteHost::class)->platformSubdomain($hostname);
+            if ($platformHost !== null) {
+                $organisation = DB::table('organisations')->where('id', $platformHost->organisation_id)->first();
+                $site = DB::table('organisation_website_settings')->where('organisation_id', $platformHost->organisation_id)->where('status', 'published')->first();
+                if ($organisation !== null && $site !== null) {
+                    $result = $this->present($organisation, $site, $hostname, false);
+                }
+            }
+        }
         abort_if($result === null, 404, 'No published website is configured for this hostname.');
 
         return response()->json(['data' => $result])->header('Cache-Control', 'public, max-age=60, stale-while-revalidate=30');
+    }
+
+    public function authorizeTls(Request $request): Response
+    {
+        $hostname = $this->normaliseHost((string) $request->query('domain', ''));
+        abort_if($hostname === '' || filter_var($hostname, FILTER_VALIDATE_IP) !== false, 404);
+        $allowed = DB::table('organisation_website_domains as d')
+            ->join('organisations as o', 'o.id', '=', 'd.organisation_id')
+            ->join('organisation_website_settings as s', 's.organisation_id', '=', 'o.id')
+            ->where('d.hostname', $hostname)->where('d.is_active', true)->whereNotNull('d.verified_at')
+            ->where('o.status', 'active')->where('o.verification_status', 'approved')->where('s.status', 'published')->exists();
+        $allowed = $allowed || app(ResolvePublicWebsiteHost::class)->platformSubdomain($hostname) !== null;
+        abort_unless($allowed, 404);
+
+        return response()->noContent()->header('Cache-Control', 'no-store');
     }
 
     public function show(Request $request, OperationalPermissions $permissions, string $organisation): JsonResponse
@@ -60,14 +88,14 @@ final class WebsiteController
 
         return response()->json(['data' => [
             'settings' => $settings,
-            'domains' => DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())->orderBy('hostname')->get(['hostname', 'verified_at', 'is_active', 'created_at']),
+            'domains' => DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())->orderBy('hostname')->get(['hostname', 'verified_at', 'is_active', 'is_primary', 'created_at']),
             'reviews' => DB::table('organisation_website_reviews')->where('organisation_id', $context->organisation->getKey())->orderByDesc('created_at')->get(['public_id as id', 'author_label', 'body', 'source_label', 'status', 'created_at']),
             'media' => DB::table('organisation_website_media')->where('organisation_id', $context->organisation->getKey())->orderByDesc('created_at')
                 ->get(['public_id as id', 'kind', 'title', 'alt_text', 'mime_type', 'width_px', 'height_px', 'size_bytes', 'status', 'created_at']),
         ]]);
     }
 
-    public function update(Request $request, OperationalPermissions $permissions, RecordAuditEvent $audit, string $organisation): JsonResponse
+    public function update(Request $request, OperationalPermissions $permissions, RecordAuditEvent $audit, ValidateProductionWebsitePublication $publication, string $organisation): JsonResponse
     {
         $context = $this->context($request);
         $this->authorise($permissions, $context, 'organisation.website.update');
@@ -85,7 +113,8 @@ final class WebsiteController
             'social_links' => ['sometimes', 'nullable', 'array', 'max:8'],
             'social_links.*' => ['required', 'url:https', 'max:2048'],
             'about_content' => ['sometimes', 'nullable', 'string', 'max:10000'], 'privacy_content' => ['sometimes', 'nullable', 'string', 'max:20000'],
-            'terms_content' => ['sometimes', 'nullable', 'string', 'max:20000'], 'status' => ['sometimes', 'in:draft,published'],
+            'terms_content' => ['sometimes', 'nullable', 'string', 'max:20000'],
+            'cancellation_content' => ['sometimes', 'nullable', 'string', 'max:20000'], 'status' => ['sometimes', 'in:draft,published'],
             'reviews' => ['sometimes', 'array', 'max:30'], 'reviews.*' => ['array:id,author_label,body,source_label,status'],
             'reviews.*.id' => ['nullable', 'string', 'size:26'], 'reviews.*.author_label' => ['required', 'string', 'max:100'],
             'reviews.*.body' => ['required', 'string', 'max:2000'], 'reviews.*.source_label' => ['required', 'string', 'max:80'],
@@ -102,6 +131,10 @@ final class WebsiteController
         abort_if(($data['status'] ?? null) === 'published' && app()->environment('production') && ! config('websites.production_publication_enabled'), 503,
             'Public website publication is locked until the production security acceptance gates are approved.');
         $before = (array) DB::table('organisation_website_settings')->where('organisation_id', $context->organisation->getKey())->first();
+        $candidateSettings = array_merge($before, $data);
+        if (($candidateSettings['status'] ?? null) === 'published' && app()->environment('production')) {
+            $publication->handle($context->organisation->getKey(), $candidateSettings);
+        }
         $reviews = $data['reviews'] ?? null;
         $publishConfirmedReviews = $data['publish_confirmed_reviews'] ?? false;
         unset($data['reviews'], $data['publish_confirmed_reviews']);
@@ -159,6 +192,11 @@ final class WebsiteController
         if (DB::table('organisation_website_domains')->where('hostname', $hostname)->exists()) {
             throw ValidationException::withMessages(['hostname' => 'This hostname is already registered.']);
         }
+        $hold = DB::table('website_domain_release_holds')->where('hostname', $hostname)->first();
+        if ($hold !== null && now()->lessThan($hold->released_at)) {
+            throw ValidationException::withMessages(['hostname' => 'This hostname is reserved after release and cannot be reassigned yet.']);
+        }
+        DB::table('website_domain_release_holds')->where('hostname', $hostname)->delete();
         $token = Str::random(48);
         $id = DB::table('organisation_website_domains')->insertGetId([
             'hostname' => $hostname, 'organisation_id' => $context->organisation->getKey(), 'verification_token_hash' => hash('sha256', $token),
@@ -180,11 +218,35 @@ final class WebsiteController
         if (! $matches) {
             throw ValidationException::withMessages(['hostname' => 'The required TXT verification record was not found.']);
         }
-        DB::table('organisation_website_domains')->where('id', $domain->id)->update(['verified_at' => now(), 'is_active' => true, 'updated_at' => now()]);
+        DB::transaction(function () use ($domain): void {
+            DB::table('organisations')->where('id', $domain->organisation_id)->lockForUpdate()->first();
+            DB::table('organisation_website_domains')->where('id', $domain->id)->lockForUpdate()->first();
+            $hasPrimary = DB::table('organisation_website_domains')->where('organisation_id', $domain->organisation_id)->where('is_primary', true)->exists();
+            DB::table('organisation_website_domains')->where('id', $domain->id)->update(['verified_at' => now(), 'is_active' => true, 'is_primary' => ! $hasPrimary, 'updated_at' => now()]);
+        });
         $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation.website-domain.verified', 'website_domain', $hostname, ['verified' => false], ['verified' => true], $request->attributes->get('request_id'));
-        Cache::forget('public-website:'.$hostname);
+        $this->clearOrganisationCache((int) $domain->organisation_id);
 
         return response()->json(['data' => ['hostname' => $hostname, 'verified' => true, 'active' => true]]);
+    }
+
+    public function setPrimaryDomain(Request $request, OperationalPermissions $permissions, RecordAuditEvent $audit, string $organisation, string $hostname): JsonResponse
+    {
+        $context = $this->context($request);
+        $this->authorise($permissions, $context, 'organisation.website.update');
+        $hostname = $this->normaliseHost($hostname);
+        $domain = DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())
+            ->where('hostname', $hostname)->where('is_active', true)->whereNotNull('verified_at')->first() ?? abort(404);
+        DB::transaction(function () use ($context, $domain): void {
+            DB::table('organisations')->where('id', $context->organisation->getKey())->lockForUpdate()->first();
+            DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())->update(['is_primary' => false, 'updated_at' => now()]);
+            DB::table('organisation_website_domains')->where('id', $domain->id)->update(['is_primary' => true, 'updated_at' => now()]);
+        });
+        $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation.website-domain.primary-selected', 'website_domain', $hostname,
+            null, ['hostname' => $hostname], $request->attributes->get('request_id'));
+        $this->clearOrganisationCache($context->organisation->getKey());
+
+        return response()->json(['data' => ['hostname' => $hostname, 'is_primary' => true]]);
     }
 
     public function deleteDomain(Request $request, OperationalPermissions $permissions, RecordAuditEvent $audit, string $organisation, string $hostname): Response
@@ -193,9 +255,20 @@ final class WebsiteController
         $this->authorise($permissions, $context, 'organisation.website.update');
         $hostname = $this->normaliseHost($hostname);
         $domain = DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())->where('hostname', $hostname)->first() ?? abort(404);
-        DB::table('organisation_website_domains')->where('id', $domain->id)->delete();
+        DB::transaction(function () use ($domain, $hostname): void {
+            DB::table('organisations')->where('id', $domain->organisation_id)->lockForUpdate()->first();
+            DB::table('organisation_website_domains')->where('id', $domain->id)->delete();
+            DB::table('website_domain_release_holds')->updateOrInsert(['hostname' => $hostname], ['released_at' => now()->addDays(7)]);
+            if ($domain->is_primary) {
+                $next = DB::table('organisation_website_domains')->where('organisation_id', $domain->organisation_id)
+                    ->where('is_active', true)->whereNotNull('verified_at')->orderBy('created_at')->value('id');
+                if ($next !== null) {
+                    DB::table('organisation_website_domains')->where('id', $next)->update(['is_primary' => true, 'updated_at' => now()]);
+                }
+            }
+        });
         $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation.website-domain.removed', 'website_domain', $hostname, ['hostname' => $hostname], null, $request->attributes->get('request_id'));
-        Cache::forget('public-website:'.$hostname);
+        $this->clearOrganisationCache((int) $domain->organisation_id);
 
         return response()->noContent();
     }
@@ -213,7 +286,8 @@ final class WebsiteController
             ->orderBy('name')->limit(20)->get(['name', 'purpose']);
         $reviews = DB::table('organisation_website_reviews')->where('organisation_id', $organisation->id)->where('status', 'published')
             ->orderByDesc('created_at')->limit(10)->get(['author_label as name', 'body as text', 'source_label', 'status']);
-        $media = DB::table('organisation_website_media')->where('organisation_id', $organisation->id)->where('status', 'approved')->orderByDesc('created_at')
+        $media = DB::table('organisation_website_media')->where('organisation_id', $organisation->id)->where('status', 'approved')
+            ->where('scanner_status', 'clean')->orderByDesc('created_at')
             ->get(['public_id as id', 'kind', 'title', 'alt_text', 'width_px', 'height_px'])
             ->map(fn (object $row): array => (array) $row + ['url' => '/api/v1/public/websites/'.rawurlencode($hostname).'/media/'.rawurlencode($row->id)]);
         $visibleVehicleTypeIds = DB::table('vehicles')->where('organisation_id', $organisation->id)->where('status', 'active')
@@ -235,7 +309,10 @@ final class WebsiteController
                     'equipment' => is_array($equipment) ? array_values(array_filter($equipment, 'is_string')) : []];
             });
 
-        return ['hostname' => $hostname, 'preview' => $preview, 'organisation_id' => $organisation->public_id, 'name' => $site->brand_name ?: $organisation->name,
+        $primaryHostname = DB::table('organisation_website_domains')->where('organisation_id', $organisation->id)
+            ->where('is_active', true)->whereNotNull('verified_at')->where('is_primary', true)->value('hostname') ?: $hostname;
+
+        return ['hostname' => $hostname, 'primary_hostname' => $primaryHostname, 'preview' => $preview, 'organisation_id' => $organisation->public_id, 'name' => $site->brand_name ?: $organisation->name,
             'service_area_label' => $site->service_area_label, 'tagline' => $site->tagline, 'headline' => $site->headline, 'supporting_text' => $site->supporting_text,
             'brand_palette' => $site->brand_palette ?: 'mva_blue_lime', 'meta_description' => $site->meta_description, 'contact_email' => $site->contact_email ?: $organisation->contact_email,
             'contact_phone' => $site->contact_phone ?: $organisation->contact_phone, 'whatsapp_phone' => $site->whatsapp_phone,
@@ -243,6 +320,7 @@ final class WebsiteController
             'social_links' => $site->social_links ? json_decode($site->social_links, true) : null,
             'google_business_profile_url' => $site->google_business_profile_url,
             'about_content' => $site->about_content, 'privacy_content' => $site->privacy_content, 'terms_content' => $site->terms_content,
+            'cancellation_content' => $site->cancellation_content,
             'services' => $services, 'areas' => $areas, 'fleet' => $fleet, 'media' => $media, 'reviews' => $reviews];
     }
 

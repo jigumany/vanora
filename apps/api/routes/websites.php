@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Websites\WebsiteMediaController;
 use Illuminate\Support\Facades\Route;
 
 Route::get('public/websites/resolve', [WebsiteController::class, 'publicResolve'])->middleware('throttle:60,1,website-public-resolve');
+Route::get('public/websites/tls-authorize', [WebsiteController::class, 'authorizeTls'])->middleware('throttle:300,1,website-tls-authorize');
 Route::post('public/websites/{hostname}/availability/check', [PublicWebsiteAvailabilityController::class, 'check'])->middleware('throttle:20,1,website-public-availability');
 Route::post('public/websites/{hostname}/coverage/check', [PublicWebsiteCoverageController::class, 'check'])->middleware('throttle:30,1,website-public-coverage');
 Route::get('public/websites/{hostname}/media/{media}', [WebsiteMediaController::class, 'publicImage'])->middleware('throttle:120,1,website-media-public');
@@ -19,6 +20,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'verified'])
         Route::patch('website', [WebsiteController::class, 'update'])->middleware('throttle:20,1,website-settings-update');
         Route::post('website/domains', [WebsiteController::class, 'addDomain'])->middleware('throttle:10,1,website-domain-create');
         Route::post('website/domains/{hostname}/verify', [WebsiteController::class, 'verifyDomain'])->middleware('throttle:10,1,website-domain-verify');
+        Route::post('website/domains/{hostname}/primary', [WebsiteController::class, 'setPrimaryDomain'])->middleware('throttle:10,1,website-domain-primary');
         Route::delete('website/domains/{hostname}', [WebsiteController::class, 'deleteDomain'])->middleware('throttle:10,1,website-domain-delete');
         Route::get('website/media', [WebsiteMediaController::class, 'index']);
         Route::get('website/media/{media}/preview', [WebsiteMediaController::class, 'preview']);

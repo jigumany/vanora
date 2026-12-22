@@ -1,7 +1,9 @@
 import 'server-only';
+import { cache } from 'react';
 
 export type PublicWebsite = {
   hostname: string;
+  primary_hostname: string;
   preview: boolean;
   organisation_id: string;
   name: string;
@@ -21,6 +23,7 @@ export type PublicWebsite = {
   about_content: string | null;
   privacy_content: string | null;
   terms_content: string | null;
+  cancellation_content: string | null;
   services: Array<{ id: string; name: string; title: string | null; display_order: number; description: string | null }>;
   areas: Array<{ name: string; purpose: 'collection' | 'delivery' | 'both' }>;
   fleet: Array<{ id: string; name: string; capacity_label: string | null; description: string; equipment: string[] }>;
@@ -28,10 +31,12 @@ export type PublicWebsite = {
   reviews: Array<{ name: string; text: string; source_label: string; status: string }>;
 };
 
-export async function resolvePublicWebsite(hostname: string): Promise<PublicWebsite | null> {
+const inFlightWebsiteLookups = new Map<string, Promise<PublicWebsite | null>>();
+
+async function fetchPublicWebsite(hostname: string): Promise<PublicWebsite | null> {
   const base = process.env.API_INTERNAL_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:8000/api/v1';
   try {
-    const response = await fetch(`${base}/public/websites/resolve?hostname=${encodeURIComponent(hostname)}`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
+    const response = await fetch(`${base}/public/websites/resolve?hostname=${encodeURIComponent(hostname)}`, { cache: 'no-store', signal: AbortSignal.timeout(60000) });
     if (!response.ok) return null;
     const result = (await response.json()) as { data: PublicWebsite };
     return { ...result.data, reviews: Array.isArray(result.data.reviews) ? result.data.reviews : [] };
@@ -39,3 +44,21 @@ export async function resolvePublicWebsite(hostname: string): Promise<PublicWebs
     return null;
   }
 }
+
+async function resolvePublicWebsiteUncached(hostname: string): Promise<PublicWebsite | null> {
+  const activeLookup = inFlightWebsiteLookups.get(hostname);
+  if (activeLookup) return activeLookup;
+
+  const lookup = fetchPublicWebsite(hostname);
+  inFlightWebsiteLookups.set(hostname, lookup);
+  try {
+    return await lookup;
+  } finally {
+    if (inFlightWebsiteLookups.get(hostname) === lookup) inFlightWebsiteLookups.delete(hostname);
+  }
+}
+
+// Metadata and page rendering can run in separate React cache scopes. Coalesce
+// only concurrent requests for the same exact host; never retain tenant data
+// across requests or serve it under another hostname.
+export const resolvePublicWebsite = cache(resolvePublicWebsiteUncached);

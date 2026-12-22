@@ -48,6 +48,7 @@ Route::middleware(['auth:sanctum', 'account.active', 'verified'])->group(functio
 
     Route::prefix('platform')->middleware(['platform.mfa'])->group(function (): void {
         Route::get('intelligence/summary', [PlatformIntelligenceController::class, 'summary']);
+        Route::get('intelligence/failures', [PlatformIntelligenceController::class, 'failures']);
         Route::get('intelligence/organisations', [PlatformIntelligenceController::class, 'organisations']);
         Route::get('intelligence/catalogue-aliases', [PlatformIntelligenceController::class, 'aliases']);
         Route::post('intelligence/catalogue-aliases', [PlatformIntelligenceController::class, 'createAlias'])->middleware('throttle:20,1,platform-intelligence-alias-write');

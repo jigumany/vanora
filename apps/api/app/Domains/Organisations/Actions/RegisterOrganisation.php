@@ -19,6 +19,7 @@ final class RegisterOrganisation
             $role = AccessRole::query()->where('key', 'organisation.owner')->where('scope', 'organisation')->firstOrFail();
             $organisation = new Organisation($data);
             $organisation->forceFill([
+                'public_id' => (string) Str::ulid(),
                 'country_code' => 'GB',
                 'timezone' => 'Europe/London',
                 'currency' => 'GBP',
@@ -27,6 +28,7 @@ final class RegisterOrganisation
                 'created_by' => $owner->getKey(),
             ])->save();
             OrganisationMembership::query()->create([
+                'public_id' => (string) Str::ulid(),
                 'organisation_id' => $organisation->getKey(),
                 'user_id' => $owner->getKey(),
                 'role_id' => $role->getKey(),

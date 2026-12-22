@@ -1,9 +1,9 @@
 name: Frontend quality
 on:
   push:
-    paths: ['apps/web/**', '.github/workflows/frontend.yml']
+    paths: ['apps/web/**', 'infrastructure/docker/web/**', '.github/workflows/frontend.yml']
   pull_request:
-    paths: ['apps/web/**', '.github/workflows/frontend.yml']
+    paths: ['apps/web/**', 'infrastructure/docker/web/**', '.github/workflows/frontend.yml']
 jobs:
   quality:
     runs-on: ubuntu-latest
@@ -16,6 +16,8 @@ jobs:
         with: {node-version: '24', cache: pnpm, cache-dependency-path: apps/web/pnpm-lock.yaml}
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+        working-directory: apps/web
+      - run: pnpm audit --audit-level high
         working-directory: apps/web
       - run: pnpm typecheck && pnpm lint && pnpm test && pnpm build
         working-directory: apps/web

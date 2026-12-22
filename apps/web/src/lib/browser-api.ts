@@ -25,6 +25,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(`${apiUrl}${path}`, { ...init, method, headers, credentials: 'include', signal });
   if (!response.ok) {
     const error = (await response.json().catch(() => ({ message: 'The request could not be completed.' }))) as ApiError;
+    if (response.status === 403 && error.message === 'Complete multi-factor authentication for this session.') {
+      window.location.assign('/mfa');
+    } else if (response.status === 401) {
+      window.location.assign('/login');
+    }
     throw Object.assign(new Error(error.message), { errors: error.errors });
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);

@@ -44,6 +44,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'The provided credentials are invalid.'], 422);
         }
 
+        $request->session()->forget(['mfa.user_id', 'mfa.version']);
         $request->session()->regenerate();
         $user->forceFill(['last_login_at' => now()])->save();
 

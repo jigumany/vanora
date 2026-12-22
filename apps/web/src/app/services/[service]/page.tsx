@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { headers } from 'next/headers';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { Metadata } from 'next';
 import { resolvePublicWebsite } from '@/lib/website';
 
@@ -21,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ service: 
   if (!result) return { title: 'Service not found', robots: { index: false, follow: false } };
   const title = result.service.title || result.service.name;
   const description = result.service.description || `Request a quotation for ${title} from ${result.site.name}.`;
-  const base = process.env.NODE_ENV === 'production' && !result.site.preview ? `https://${result.site.hostname}` : undefined;
+  const base = process.env.NODE_ENV === 'production' && !result.site.preview ? `https://${result.site.primary_hostname}` : undefined;
   return { title: `${title} | ${result.site.name}`, description,
     robots: result.site.preview ? { index: false, follow: false } : undefined,
     ...(base ? { metadataBase: new URL(base), alternates: { canonical: `/services/${serviceSlug}` }, openGraph: { title, description, url: `/services/${serviceSlug}`, type: 'website' } } : {}) };
@@ -31,6 +31,8 @@ export default async function ServicePage({ params }: { params: Promise<{ servic
   const { service: serviceSlug } = await params;
   const result = await serviceForCurrentHost(serviceSlug);
   if (!result) notFound();
+  const host = (await headers()).get('host')?.replace(/:\d+$/, '').toLowerCase();
+  if (process.env.NODE_ENV === 'production' && !result.site.preview && host !== result.site.primary_hostname) redirect(`https://${result.site.primary_hostname}/services/${serviceSlug}`);
   return <main className="mva-site mva-info-page" data-palette={result.site.brand_palette}>
     <header className="mva-nav"><Link className="mva-wordmark" href="/"><span>{result.site.name.toUpperCase()}</span><small>{result.site.service_area_label || 'LOCAL & LONG DISTANCE'}</small></Link><Link className="mva-button mva-button-blue" href="/quote">Get a quote →</Link></header>
     <section className="mva-info-hero"><div className="mva-wrap"><p className="mva-kicker">{result.site.name} · {result.site.service_area_label || 'Transport services'}</p><h1>{result.service.title || result.service.name}</h1><p>{result.service.description || 'Tell us the route, inventory and access details. The transport provider will review them and prepare an appropriate quotation.'}</p></div></section>

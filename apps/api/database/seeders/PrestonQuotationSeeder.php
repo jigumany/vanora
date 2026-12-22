@@ -28,8 +28,13 @@ final class PrestonQuotationSeeder extends Seeder
         $ownerEmail = mb_strtolower(trim((string) env('VANORA_DEMO_OWNER_EMAIL', '')));
         $owner = User::query()->where('email', $ownerEmail)->whereNotNull('email_verified_at')->first();
         $provider = Organisation::query()->where('slug', 'vanora-preston-demo')->first();
-        if (! $owner || ! $provider || (int) $provider->created_by !== (int) $owner->getKey()) {
-            throw new RuntimeException('Run the Preston operations seeder for the verified VANORA_DEMO_OWNER_EMAIL before seeding quotation examples.');
+        $ownerMembership = $owner && $provider
+            ? DB::table('organisation_memberships as m')->join('access_roles as r', 'r.id', '=', 'm.role_id')
+                ->where('m.organisation_id', $provider->getKey())->where('m.user_id', $owner->getKey())
+                ->where('m.status', 'active')->where('r.key', 'organisation.owner')->exists()
+            : false;
+        if (! $owner || ! $provider || ((int) $provider->created_by !== (int) $owner->getKey() && ! $ownerMembership)) {
+            throw new RuntimeException('Run the Preston operations seeder for a verified active owner of the demo organisation before seeding quotation examples.');
         }
         $service = OrganisationService::query()->where('organisation_id', $provider->getKey())->where('is_enabled', true)->with('transportService')->orderBy('id')->first();
         if (! $service) {
@@ -65,7 +70,8 @@ final class PrestonQuotationSeeder extends Seeder
             throw new RuntimeException('No suitable active Preston demo vehicle types are available for rate cards.');
         }
 
-        $isolationProvider = Organisation::query()->where('slug', 'vanora-isolation-demo')->where('created_by', $owner->getKey())->firstOrFail();
+        $isolationProvider = Organisation::query()->where('slug', 'vanora-isolation-demo')->firstOrFail();
+        $isolationCreatorId = (int) $isolationProvider->created_by;
         $isolationService = OrganisationService::query()->where('organisation_id', $isolationProvider->getKey())
             ->where('transport_service_id', $service->transport_service_id)->first();
         if (! $isolationService) {
@@ -77,13 +83,13 @@ final class PrestonQuotationSeeder extends Seeder
         if (! $isolationCard) {
             $isolationCard = new RateCard;
             $isolationCard->forceFill(['organisation_id' => $isolationProvider->getKey(), 'organisation_service_id' => $isolationService->getKey(),
-                'name' => 'Phase 04 isolation distance', 'is_active' => true, 'created_by' => $owner->getKey()])->save();
+                'name' => 'Phase 04 isolation distance', 'is_active' => true, 'created_by' => $isolationCreatorId])->save();
             $isolationVersion = new RateCardVersion;
             $isolationVersion->forceFill(['rate_card_id' => $isolationCard->getKey(), 'version' => 1, 'status' => 'published', 'strategy' => 'distance',
                 'currency' => 'GBP', 'tax_mode' => 'none', 'tax_rate_basis_points' => 0,
                 'components' => ['base_charge_minor' => 5200, 'distance_rate_minor_per_km' => 1100, 'included_distance_metres' => 3000],
                 'minimum_charge_minor' => 5200, 'effective_from' => now()->subYear(), 'effective_until' => null,
-                'created_by' => $owner->getKey(), 'published_at' => now()])->save();
+                'created_by' => $isolationCreatorId, 'published_at' => now()])->save();
         }
 
         $this->example($provider, $service, $owner, 'phase04-issued@example.invalid', 'VN-DEMO-ISSUED', 'issued', 'fixed', $rateVersions[array_key_first($rateVersions)], 12900, now()->addDays(14));

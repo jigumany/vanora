@@ -33,6 +33,21 @@ final class PlatformIntelligenceController
         ]])->header('Cache-Control', 'no-store, private');
     }
 
+    public function failures(Request $request, OperationalPermissions $permissions): JsonResponse
+    {
+        $user = $request->user();
+        abort_unless($user !== null && $permissions->platform($user, 'platform.intelligence.view'), 403);
+        $data = $request->validate(['per_page' => ['sometimes', 'integer', 'min:1', 'max:100']]);
+        $failures = DB::table('inventory_analysis_requests as analysis')
+            ->join('organisations as organisation', 'organisation.id', '=', 'analysis.provider_organisation_id')
+            ->where('analysis.status', 'failed')->orderByDesc('analysis.created_at')
+            ->select(['analysis.public_id as id', 'organisation.public_id as organisation_id', 'organisation.name as organisation_name',
+                'analysis.error_classification', 'analysis.attempt_count', 'analysis.created_at', 'analysis.completed_at'])
+            ->paginate($data['per_page'] ?? 30);
+
+        return response()->json($failures)->header('Cache-Control', 'no-store, private');
+    }
+
     public function organisations(Request $request, OperationalPermissions $permissions): JsonResponse
     {
         $user = $request->user();

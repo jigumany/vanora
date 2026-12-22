@@ -31,7 +31,8 @@ it('creates an invitation with only a hash, delivers it through the outbox and a
     $created = $this->postJson("/api/v1/organisations/$publicId/invitations", ['email' => ' New.Member@example.test ', 'role' => 'organisation.viewer'])
         ->assertCreated()->assertJsonMissingPath('data.token_hash');
     $invitation = OrganisationInvitation::query()->where('public_id', $created->json('data.id'))->firstOrFail();
-    $event = DB::table('outbox_events')->where('event_type', 'organisation.invitation.created.v1')->firstOrFail();
+    $event = DB::table('outbox_events')->where('event_type', 'organisation.invitation.created.v1')
+        ->where('aggregate_id', $invitation->public_id)->firstOrFail();
     $payload = json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR);
     $token = Crypt::decryptString($payload['encrypted_token']);
     expect($invitation->email)->toBe('new.member@example.test')
@@ -173,13 +174,14 @@ it('rejects wrong-recipient, expired, and revoked invitation tokens', function (
     [$owner, , $publicId] = createInvitationFixture($this, 'invite-rejections');
     $created = $this->postJson("/api/v1/organisations/$publicId/invitations", ['email' => 'right.person@example.test', 'role' => 'organisation.driver'])->assertCreated();
     $invitation = OrganisationInvitation::query()->where('public_id', $created->json('data.id'))->firstOrFail();
-    $event = DB::table('outbox_events')->where('event_type', 'organisation.invitation.created.v1')->firstOrFail();
+    $event = DB::table('outbox_events')->where('event_type', 'organisation.invitation.created.v1')
+        ->where('aggregate_id', $invitation->public_id)->firstOrFail();
     $token = Crypt::decryptString(json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR)['encrypted_token']);
 
     $wrongRecipient = User::factory()->create(['email' => 'wrong.person@example.test']);
     $this->app['auth']->forgetGuards();
     $this->actingAs($wrongRecipient, 'web');
-    $this->postJson('/api/v1/invitations/accept', ['invitation_id' => $invitation->public_id, 'token' => $token])->assertForbidden();
+    $this->postJson('/api/v1/invitations/accept', ['invitation_id' => $invitation->public_id, 'token' => $token])->assertNotFound();
 
     $this->app['auth']->forgetGuards();
     $this->actingAs($owner->refresh(), 'web');

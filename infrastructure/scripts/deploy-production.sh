@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+: "${APP_ENV_FILE:?Set APP_ENV_FILE to the protected production environment file}"
+: "${VANORA_RELEASE:?Set VANORA_RELEASE to the immutable release tag}"
+: "${VANORA_API_IMAGE:?Set VANORA_API_IMAGE to the approved registry repository}"
+: "${VANORA_WEB_IMAGE:?Set VANORA_WEB_IMAGE to the approved registry repository}"
+compose_file="${COMPOSE_FILE:-compose.production.yaml}"
+compose() { docker compose --env-file "$APP_ENV_FILE" -f "$compose_file" "$@"; }
+backup_run_id="$(date -u +%Y%m%dT%H%M%SZ)"
+
+if [[ ! "$VANORA_RELEASE" =~ ^[a-f0-9]{40}$ ]]; then
+  echo 'VANORA_RELEASE must be the checked-out 40-character Git commit SHA.' >&2
+  exit 2
+fi
+if [[ -n "${PREVIOUS_RELEASE:-}" && ! "$PREVIOUS_RELEASE" =~ ^[a-f0-9]{40}$ ]]; then
+  echo 'PREVIOUS_RELEASE must be the previously approved 40-character Git commit SHA.' >&2
+  exit 2
+fi
+if [[ ! -r "$APP_ENV_FILE" ]]; then echo 'Production environment file is not readable.' >&2; exit 2; fi
+
+deploy_failed() {
+  status=$?
+  if (( status != 0 )) && [[ -n "${PREVIOUS_RELEASE:-}" ]]; then
+    echo 'Deployment failed; restoring prior application image references without changing database schema.' >&2
+    VANORA_RELEASE="$PREVIOUS_RELEASE" compose up -d --no-deps api web horizon scheduler nginx caddy || true
+  fi
+  exit "$status"
+}
+trap deploy_failed EXIT
+
+compose config --quiet
+BACKUP_RUN_ID="$backup_run_id" COMPOSE_FILE="$compose_file" COMPOSE_ENV_FILE="$APP_ENV_FILE" bash infrastructure/scripts/backup/backup-postgres.sh
+compose pull api web caddy
+compose up -d postgres redis clamav
+for attempt in $(seq 1 60); do
+  if compose exec -T postgres pg_isready >/dev/null 2>&1; then break; fi
+  if [[ "$attempt" -eq 60 ]]; then echo 'Database dependency did not become ready.' >&2; exit 1; fi
+  sleep 2
+done
+compose run --rm api php artisan migrate --force
+compose run --rm --no-deps api php artisan backups:record-run "$backup_run_id" success
+compose up -d api web horizon scheduler nginx caddy
+for attempt in $(seq 1 60); do
+  if compose exec -T api php artisan vanora:check-readiness >/dev/null 2>&1; then break; fi
+  if [[ "$attempt" -eq 60 ]]; then echo 'Application readiness check failed.' >&2; exit 1; fi
+  sleep 5
+done
+echo "Release $VANORA_RELEASE is ready. Review the public HTTPS smoke check and deployment record before closing approval."
+trap - EXIT

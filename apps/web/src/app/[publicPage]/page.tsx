@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { headers } from 'next/headers';
 import { resolvePublicWebsite } from '@/lib/website';
 import type { Metadata } from 'next';
@@ -14,6 +14,7 @@ const pages: Record<string, { title: string; intro: string; sections: string[] }
   faq: { title: 'Frequently asked questions', intro: 'A few useful things to know before you request a quote.', sections: ['A booking remains pending until the transport provider confirms it.', 'The provider reviews route, inventory, access and vehicle suitability.', 'AI inventory suggestions are advisory and must be checked by you.'] },
   privacy: { title: 'Privacy information', intro: 'Draft page — publication is blocked until the business administrator supplies and approves the company privacy information.', sections: ['This page is not legal advice and does not replace the company’s approved privacy notice.'] },
   terms: { title: 'Terms and conditions', intro: 'Draft page — publication is blocked until the business administrator supplies and approves the company terms.', sections: ['No transport contract is created by requesting a quotation.'] },
+  cancellation: { title: 'Cancellation information', intro: 'Review the transport provider’s cancellation information before accepting a quotation.', sections: ['The transport provider has not added cancellation information yet.'] },
 };
 
 export function generateStaticParams() { return Object.keys(pages).map(publicPage => ({ publicPage })); }
@@ -27,8 +28,9 @@ export async function generateMetadata({ params }: { params: Promise<{ publicPag
   if (!site) return { title: 'Website unavailable', robots: { index: false, follow: false } };
   const title = publicPage === 'about' ? `About ${site.name}` : page.title;
   const description = site.meta_description || site.supporting_text || page.intro;
-  const base = process.env.NODE_ENV === 'production' && !site.preview ? `https://${site.hostname}` : undefined;
-  return { title: `${title} | ${site.name}`, description, robots: site.preview || ['privacy','terms'].includes(publicPage) && !(publicPage === 'privacy' ? site.privacy_content : site.terms_content) ? { index: false, follow: false } : undefined,
+  const base = process.env.NODE_ENV === 'production' && !site.preview ? `https://${site.primary_hostname}` : undefined;
+  const legalContent = publicPage === 'privacy' ? site.privacy_content : publicPage === 'terms' ? site.terms_content : site.cancellation_content;
+  return { title: `${title} | ${site.name}`, description, robots: site.preview || ['privacy','terms','cancellation'].includes(publicPage) && !legalContent ? { index: false, follow: false } : undefined,
     ...(base ? { metadataBase: new URL(base), alternates: { canonical: `/${publicPage}` }, openGraph: { title, description, url: `/${publicPage}`, type: 'website' } } : {}) };
 }
 
@@ -40,7 +42,8 @@ export default async function PublicInfoPage({ params }: { params: Promise<{ pub
   const hostname = (requestHeaders.get('host') ?? '').replace(/:\d+$/, '').toLowerCase();
   const site = await resolvePublicWebsite(hostname);
   if (!site) notFound();
-  const legalCopy = publicPage === 'privacy' ? site.privacy_content : site.terms_content;
+  if (process.env.NODE_ENV === 'production' && !site.preview && hostname !== site.primary_hostname) redirect(`https://${site.primary_hostname}/${publicPage}`);
+  const legalCopy = publicPage === 'privacy' ? site.privacy_content : publicPage === 'terms' ? site.terms_content : publicPage === 'cancellation' ? site.cancellation_content : null;
   const aboutCopy = publicPage === 'about' ? site.about_content : null;
   const sections = legalCopy ? [legalCopy] : aboutCopy ? [aboutCopy] : page.sections;
   const title = publicPage === 'about' ? `About ${site.name}` : page.title;

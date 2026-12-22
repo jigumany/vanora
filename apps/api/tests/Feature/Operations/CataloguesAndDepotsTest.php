@@ -29,7 +29,12 @@ it('seeds configurable catalogues idempotently without overwriting operator chan
     $service = TransportService::query()->firstOrFail();
     $service->update(['name' => 'Configured name', 'is_active' => false]);
     $this->seed(OperationalCatalogueSeeder::class);
-    expect(TransportService::query()->count())->toBe(12)->and(VehicleType::query()->count())->toBe(6)->and(EquipmentType::query()->count())->toBe(8);
+    $serviceCodes = ['man-with-a-van', 'single-item-delivery', 'furniture-delivery', 'appliance-delivery', 'multi-item-delivery',
+        'small-house-removals', 'flat-removals', 'student-removals', 'marketplace-collection', 'store-collection',
+        'office-relocations', 'same-day-delivery', 'business-delivery', 'small-part-load-removals'];
+    expect(TransportService::query()->whereIn('code', $serviceCodes)->count())->toBe(14)
+        ->and(VehicleType::query()->whereIn('code', ['small-van', 'medium-van', 'large-van', 'extra-large-van', 'luton-van', 'luton-tail-lift'])->count())->toBe(6)
+        ->and(EquipmentType::query()->whereIn('code', ['tail-lift', 'loading-ramp', 'furniture-blankets', 'securing-straps', 'sack-trolley', 'furniture-dolly', 'pallet-truck', 'protective-packaging'])->count())->toBe(8);
     expect($service->refresh()->name)->toBe('Configured name')->and($service->is_active)->toBeFalse();
     $this->getJson('/api/v1/catalogues/vehicle-types')->assertOk()->assertJsonPath('data.0.defaults_are_estimates', true);
 });
@@ -105,7 +110,7 @@ it('validates depot coordinate pairs, status and tenant ownership input', functi
     $this->postJson($this->prefix.'/depots', array_replace($this->depotData, ['latitude' => null]))->assertUnprocessable();
     $this->postJson($this->prefix.'/depots', $this->depotData + ['organisation_id' => 1000])->assertUnprocessable();
     $this->postJson($this->prefix.'/depots', $this->depotData + ['status' => 'inactive', 'is_primary' => true])->assertUnprocessable();
-    expect(Depot::query()->count())->toBe(0);
+    expect(Depot::query()->where('organisation_id', $this->organisation->getKey())->count())->toBe(0);
 });
 
 it('changes primary depot transactionally and clears primary designation on deactivation', function (): void {
@@ -113,10 +118,10 @@ it('changes primary depot transactionally and clears primary designation on deac
     $second = $this->postJson($this->prefix.'/depots', array_replace($this->depotData, ['name' => 'Second base']))->assertCreated()->json('data.id');
     $this->postJson($this->prefix.'/depots/'.$second.'/primary')->assertOk()->assertJsonPath('data.is_primary', true);
     $this->getJson($this->prefix.'/depots/'.$first)->assertOk()->assertJsonPath('data.is_primary', false);
-    expect(Depot::query()->where('is_primary', true)->count())->toBe(1);
+    expect(Depot::query()->where('organisation_id', $this->organisation->getKey())->where('is_primary', true)->count())->toBe(1);
     $this->postJson($this->prefix.'/depots/'.$second.'/deactivate')->assertOk()->assertJsonPath('data.is_primary', false)->assertJsonPath('data.status', 'inactive');
     $this->postJson($this->prefix.'/depots/'.$second.'/primary')->assertUnprocessable();
-    expect(Depot::query()->where('is_primary', true)->count())->toBe(0);
+    expect(Depot::query()->where('organisation_id', $this->organisation->getKey())->where('is_primary', true)->count())->toBe(0);
     $this->patchJson($this->prefix.'/depots/'.$second, ['status' => 'active', 'is_primary' => true])->assertOk();
     $target = Depot::query()->where('public_id', $first)->firstOrFail();
     expect(fn () => DB::transaction(fn () => $target->forceFill(['is_primary' => true])->save()))->toThrow(QueryException::class);

@@ -42,8 +42,8 @@ final class StartInventoryAnalysis
                 || DB::table('bookings')->where('quote_request_id', $lockedQuote->getKey())->exists()) {
                 throw ValidationException::withMessages(['analysis' => 'Inventory recognition cannot change after quotation generation.']);
             }
-            if (app()->environment('production') && $images->contains(fn (QuoteRequestImage $image): bool => $image->security_status !== 'scanner_approved')) {
-                throw ValidationException::withMessages(['images' => 'Automated recognition is unavailable until production image malware scanning is configured. You can continue with manual inventory entry.']);
+            if ($images->contains(fn (QuoteRequestImage $image): bool => $image->security_status !== 'scanner_approved')) {
+                throw ValidationException::withMessages(['images' => 'Automated recognition is unavailable until every photograph has passed malware scanning. You can continue with manual inventory entry.']);
             }
 
             $previous = InventoryAnalysisRequest::query()->where('quote_request_id', $lockedQuote->getKey())

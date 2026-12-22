@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+/LOCAL-DEMO-ACCESS.md
 apps/api/.env
 apps/api/vendor/
 apps/api/bootstrap/cache/*.php

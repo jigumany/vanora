@@ -1,12 +1,20 @@
 <?php
 
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Security\Jobs\ScanStoredMedia;
+use App\Domains\Security\MalwareScanner;
 use App\Models\EquipmentType;
 use App\Models\User;
+use App\Models\Vehicle;
 use App\Models\VehicleType;
 use Database\Seeders\AccessControlSeeder;
 use Database\Seeders\OperationalCatalogueSeeder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Tests\Support\TestMalwareScanner;
 
 beforeEach(function (): void {
     $this->seed([AccessControlSeeder::class, OperationalCatalogueSeeder::class]);
@@ -54,4 +62,53 @@ it('rejects foreign tenant fleet resources without mutating them', function (): 
     $this->patchJson($this->base.'/vehicles/'.$foreign, ['registration_number' => 'MUTATED1'])->assertNotFound();
     $this->getJson($this->base.'/vehicles/'.$foreign)->assertNotFound();
     expect(DB::table('vehicles')->where('public_id', $foreign)->value('registration_number'))->toBe('FOREIGN1');
+});
+
+it('quarantines and scans private vehicle images and scopes every image request to the active tenant', function (): void {
+    $this->seed(OperationalCatalogueSeeder::class);
+    Queue::fake();
+    Storage::fake('private');
+    $this->app->instance(MalwareScanner::class, new TestMalwareScanner);
+    $vehicle = $this->postJson($this->base.'/vehicles', ['registration_number' => 'PHOTO01',
+        'vehicle_type_id' => VehicleType::query()->firstOrFail()->public_id])->assertCreated()->json('data.id');
+    $uploaded = $this->post($this->base.'/vehicles/'.$vehicle.'/images', [
+        'image' => UploadedFile::fake()->image('van.png', 640, 480),
+    ])->assertAccepted()->assertJsonPath('data.scanner_status', 'pending');
+    $mediaId = $uploaded->json('data.id');
+    $this->get($this->base.'/vehicles/'.$vehicle.'/images/'.$mediaId)->assertNotFound();
+    (new ScanStoredMedia('vehicle_image', $mediaId))->handle(app(MalwareScanner::class));
+    $this->get($this->base.'/vehicles/'.$vehicle.'/images/'.$mediaId)->assertOk()
+        ->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'no-store, private');
+
+    $membership = $this->organisation->memberships()->where('user_id', $this->owner->getKey())->firstOrFail();
+    $driver = $this->postJson($this->base.'/workforce', ['membership_id' => $membership->public_id,
+        'can_drive' => true, 'can_load' => true])->assertCreated()->json('data.id');
+    $driverMedia = $this->post($this->base.'/workforce/'.$driver.'/images', [
+        'image' => UploadedFile::fake()->image('driver.png', 320, 240),
+    ])->assertAccepted()->json('data.id');
+    (new ScanStoredMedia('workforce_image', $driverMedia))->handle(app(MalwareScanner::class));
+    $this->get($this->base.'/workforce/'.$driver.'/images/'.$driverMedia)->assertOk()
+        ->assertHeader('Content-Type', 'image/webp');
+
+    $malwareBytes = 'VANORA-TEST-MALWARE-SIGNATURE';
+    $malwareKey = 'quarantine/'.$this->organisation->getKey().'/eicar.upload';
+    Storage::disk('private')->put($malwareKey, $malwareBytes);
+    Storage::disk('private')->assertExists($malwareKey);
+    $infectedId = (string) Str::ulid();
+    DB::table('vehicle_media')->insert([
+        'public_id' => $infectedId, 'organisation_id' => $this->organisation->getKey(),
+        'resource_id' => Vehicle::query()->where('public_id', $vehicle)->value('id'),
+        'disk' => 'private', 'storage_key' => $malwareKey, 'scanner_status' => 'pending', 'mime_type' => 'image/jpeg',
+        'size_bytes' => strlen($malwareBytes), 'width_px' => 32, 'height_px' => 32,
+        'content_sha256' => hash('sha256', $malwareBytes), 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    (new ScanStoredMedia('vehicle_image', $infectedId))->handle(app(MalwareScanner::class));
+    expect(DB::table('vehicle_media')->where('public_id', $infectedId)->value('scanner_status'))->toBe('infected');
+    Storage::disk('private')->assertMissing($malwareKey);
+
+    $otherOwner = User::factory()->create();
+    $otherOrg = app(RegisterOrganisation::class)->handle($otherOwner, ['name' => 'Other fleet', 'slug' => 'other-fleet-photo', 'type' => 'transport_company'], null);
+    $this->actingAs($otherOwner, 'web')->get('/api/v1/organisations/'.$otherOrg->public_id.'/vehicles/'.$vehicle.'/images/'.$mediaId)->assertNotFound();
+    $this->actingAs($this->owner, 'web')->delete($this->base.'/vehicles/'.$vehicle.'/images/'.$mediaId)->assertOk();
+    expect(DB::table('vehicle_media')->where('public_id', $mediaId)->exists())->toBeFalse();
 });

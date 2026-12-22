@@ -1,0 +1,74 @@
+param([string] $DockerContext = 'desktop-linux')
+$ErrorActionPreference = 'Stop'
+Set-Location (Join-Path $PSScriptRoot '../../..')
+
+$contextArgs = @('--context', $DockerContext)
+function Invoke-Docker {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]] $Arguments)
+    & docker @contextArgs @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "Docker command failed ($LASTEXITCODE): $($Arguments[0])" }
+}
+function Invoke-Compose {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]] $Arguments)
+    Invoke-Docker compose -f compose.yaml -f compose.e2e.yaml -f compose.verify.yaml @Arguments
+}
+
+$tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('vanora-restore-'+[guid]::NewGuid().ToString('N'))
+$restoreName = 'vanora-restore-'+[guid]::NewGuid().ToString('N')
+$encryptionName = 'vanora-encrypt-'+[guid]::NewGuid().ToString('N')
+$apiId = $null
+$restoreCreated = $false
+$encryptionCreated = $false
+New-Item -ItemType Directory -Path $tempRoot | Out-Null
+try {
+    $postgresId = (Invoke-Compose ps -q postgres | Select-Object -First 1).Trim()
+    $apiId = (Invoke-Compose ps -q api | Select-Object -First 1).Trim()
+    if ($postgresId -notmatch '^[a-f0-9]{64}$' -or $apiId -notmatch '^[a-f0-9]{64}$') {
+        throw 'The dedicated verification PostgreSQL and API containers must be running.'
+    }
+
+    Invoke-Docker exec $postgresId sh -ec 'pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname=vanora_test --file=/tmp/phase08-acceptance.dump'
+    Invoke-Docker cp "${postgresId}:/tmp/phase08-acceptance.dump" (Join-Path $tempRoot 'database.dump')
+    Invoke-Docker exec $apiId sh -ec 'mkdir -p storage/app/private/phase08-restore; printf "phase08 isolated restore fixture\n" > storage/app/private/phase08-restore/fixture.txt; tar -C storage/app -czf /tmp/phase08-acceptance-media.tar.gz private public'
+    Invoke-Docker cp "${apiId}:/tmp/phase08-acceptance-media.tar.gz" (Join-Path $tempRoot 'media.tar.gz')
+
+    Invoke-Docker run --detach --rm --name $encryptionName alpine:3.22 sleep infinity | Out-Null
+    $encryptionCreated = $true
+    Invoke-Docker cp (Join-Path $tempRoot 'database.dump') "${encryptionName}:/tmp/database.dump"
+    Invoke-Docker cp (Join-Path $tempRoot 'media.tar.gz') "${encryptionName}:/tmp/media.tar.gz"
+    Invoke-Docker exec $encryptionName sh -ec 'apk add --no-cache age >/dev/null; age-keygen -o /tmp/identity 2>/dev/null; age-keygen -y /tmp/identity > /tmp/recipient; age -r "$(cat /tmp/recipient)" -o /tmp/database.dump.age /tmp/database.dump; age -r "$(cat /tmp/recipient)" -o /tmp/media.tar.gz.age /tmp/media.tar.gz; age --decrypt -i /tmp/identity -o /tmp/restored.dump /tmp/database.dump.age; age --decrypt -i /tmp/identity -o /tmp/restored-media.tar.gz /tmp/media.tar.gz.age; cmp /tmp/database.dump /tmp/restored.dump'
+    Invoke-Docker cp "${encryptionName}:/tmp/restored.dump" (Join-Path $tempRoot 'restored.dump')
+    Invoke-Docker cp "${encryptionName}:/tmp/restored-media.tar.gz" (Join-Path $tempRoot 'restored-media.tar.gz')
+
+    [byte[]]$randomPassword = New-Object byte[] 32
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($randomPassword)
+    $restorePassword = [Convert]::ToBase64String($randomPassword).TrimEnd('=').Replace('+', 'x').Replace('/', 'y')
+    Invoke-Docker run --detach --rm --network none --tmpfs '/var/lib/postgresql/data:rw,nosuid,size=1g' --name $restoreName --env "POSTGRES_PASSWORD=$restorePassword" postgis/postgis:17-3.5 | Out-Null
+    $restoreCreated = $true
+    Invoke-Docker exec $restoreName sh -ec 'attempt=0; until pg_isready -U postgres; do attempt=$((attempt+1)); [ "$attempt" -lt 60 ] || exit 1; sleep 2; done'
+    Invoke-Docker cp (Join-Path $tempRoot 'restored.dump') "${restoreName}:/tmp/restore.dump"
+    Invoke-Docker exec $restoreName pg_restore --exit-on-error --no-owner --no-acl --username postgres --dbname postgres /tmp/restore.dump
+    Invoke-Docker cp (Join-Path $tempRoot 'restored-media.tar.gz') "${restoreName}:/tmp/restore-media.tar.gz"
+    Invoke-Docker exec $restoreName sh -ec 'mkdir -p /tmp/restored-media; tar -xzf /tmp/restore-media.tar.gz -C /tmp/restored-media; test -s /tmp/restored-media/private/phase08-restore/fixture.txt'
+    $summary = (Invoke-Docker exec $restoreName psql --username postgres --dbname postgres --tuples-only --no-align --field-separator '|' --command 'SELECT (SELECT COUNT(*) FROM migrations), (SELECT COUNT(*) FROM organisations), (SELECT COUNT(*) FROM audit_events), (SELECT COUNT(*) FROM pg_constraint WHERE contype = ''f'')').Trim()
+    $parts = $summary.Split('|')
+    if ($parts.Count -ne 4 -or [int]$parts[0] -lt 1 -or [int]$parts[1] -lt 100 -or [int]$parts[2] -lt 20000 -or [int]$parts[3] -lt 1) {
+        throw "Restored application dataset or relational constraints were not found: $summary"
+    }
+    Write-Host "Encrypted isolated restore passed: $($parts[0]) migrations, $($parts[1]) synthetic organisations, $($parts[2]) synthetic audit events, $($parts[3]) foreign keys, and private media fixture present."
+} finally {
+    if ($restoreCreated) { try { Invoke-Docker rm --force $restoreName 2>$null | Out-Null } catch { Write-Warning 'Could not remove the isolated restore container during cleanup.' } }
+    if ($encryptionCreated) { try { Invoke-Docker rm --force $encryptionName 2>$null | Out-Null } catch { Write-Warning 'Could not remove the isolated encryption helper container during cleanup.' } }
+    if ($apiId -match '^[a-f0-9]{64}$') {
+        try {
+            Invoke-Docker exec $apiId rm -f storage/app/private/phase08-restore/fixture.txt 2>$null | Out-Null
+            Invoke-Docker exec $apiId rmdir storage/app/private/phase08-restore 2>$null | Out-Null
+            Invoke-Docker exec $apiId rm -f /tmp/phase08-acceptance-media.tar.gz 2>$null | Out-Null
+        } catch { Write-Warning 'Could not remove the synthetic restore fixture from the verification container.' }
+    }
+    $resolvedTemp = [IO.Path]::GetFullPath($tempRoot)
+    $tempBase = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+    if ($resolvedTemp.StartsWith($tempBase, [StringComparison]::OrdinalIgnoreCase) -and (Split-Path -Leaf $resolvedTemp).StartsWith('vanora-restore-', [StringComparison]::Ordinal)) {
+        Remove-Item -LiteralPath $resolvedTemp -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}

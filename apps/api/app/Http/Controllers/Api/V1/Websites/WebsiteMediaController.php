@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Websites;
 use App\Domains\AccessControl\OperationalPermissions;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Security\Jobs\ScanStoredMedia;
 use App\Domains\Websites\ResolvePublicWebsiteHost;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ final class WebsiteMediaController
         $context = $this->context($request);
         abort_unless($permissions->organisation($context->user, $context, 'organisation.website.view'), 403);
         $media = DB::table('organisation_website_media')->where('organisation_id', $context->organisation->getKey())->orderByDesc('created_at')
-            ->get(['public_id as id', 'kind', 'title', 'alt_text', 'mime_type', 'width_px', 'height_px', 'size_bytes', 'status', 'created_at']);
+            ->get(['public_id as id', 'kind', 'title', 'alt_text', 'mime_type', 'width_px', 'height_px', 'size_bytes', 'status', 'scanner_status', 'created_at']);
 
         return response()->json(['data' => $media]);
     }
@@ -33,6 +34,7 @@ final class WebsiteMediaController
         abort_unless($permissions->organisation($context->user, $context, 'organisation.website.view'), 403);
         $row = DB::table('organisation_website_media')->where('organisation_id', $context->organisation->getKey())
             ->where('public_id', $media)->first() ?? abort(404);
+        abort_unless($row->scanner_status === 'clean' && $row->mime_type === 'image/webp', 404);
         abort_unless(Storage::disk('website')->exists($row->storage_key), 404);
 
         return response(Storage::disk('website')->get($row->storage_key), 200, [
@@ -45,14 +47,14 @@ final class WebsiteMediaController
     {
         $context = $this->context($request);
         abort_unless($permissions->organisation($context->user, $context, 'organisation.website.update'), 403);
+        if (app()->environment('production') && ! config('websites.production_media_enabled')) {
+            throw ValidationException::withMessages(['image' => 'Website media uploads are disabled until the production scanner is enabled.']);
+        }
         $data = $request->validate([
             'kind' => ['required', 'in:hero,service,fleet,logo'], 'title' => ['required', 'string', 'max:160'],
             'alt_text' => ['required', 'string', 'max:250'], 'image' => ['required', 'file', 'max:10240'],
         ]);
         $file = $data['image'];
-        if (app()->environment('production')) {
-            throw ValidationException::withMessages(['image' => 'Website image publication is locked until the production malware-scanning service is configured.']);
-        }
         $bytes = file_get_contents($file->getPathname());
         if (! is_string($bytes)) {
             throw ValidationException::withMessages(['image' => 'The uploaded image could not be read.']);
@@ -65,40 +67,22 @@ final class WebsiteMediaController
             || $size[0] > 8000 || $size[1] > 8000 || $size[0] * $size[1] > 40_000_000) {
             throw ValidationException::withMessages(['image' => 'Use a valid JPEG, PNG or WebP image no larger than 40 megapixels.']);
         }
-        $image = @imagecreatefromstring($bytes);
-        if ($image === false) {
-            throw ValidationException::withMessages(['image' => 'The image could not be decoded safely.']);
-        }
         $width = (int) $size[0];
         $height = (int) $size[1];
-        $scale = min(1, 1800 / max($width, $height));
-        $targetWidth = max(1, (int) round($width * $scale));
-        $targetHeight = max(1, (int) round($height * $scale));
-        $derivative = imagecreatetruecolor($targetWidth, $targetHeight);
-        imagealphablending($derivative, false);
-        imagesavealpha($derivative, true);
-        imagecopyresampled($derivative, $image, 0, 0, 0, 0, $targetWidth, $targetHeight, $width, $height);
-        ob_start();
-        $encoded = imagewebp($derivative, null, 82);
-        $webp = ob_get_clean();
-        imagedestroy($image);
-        imagedestroy($derivative);
-        if (! $encoded || ! is_string($webp) || $webp === '') {
-            throw ValidationException::withMessages(['image' => 'The image could not be prepared.']);
-        }
         $id = (string) Str::ulid();
-        $key = $context->organisation->public_id.'/'.$id.'.webp';
-        if (! Storage::disk('website')->put($key, $webp)) {
+        $key = 'quarantine/'.$context->organisation->public_id.'/'.$id.'.upload';
+        if (! Storage::disk('website')->put($key, $bytes)) {
             throw ValidationException::withMessages(['image' => 'The website image could not be stored.']);
         }
         DB::table('organisation_website_media')->insert([
             'public_id' => $id, 'organisation_id' => $context->organisation->getKey(), 'kind' => $data['kind'], 'title' => $data['title'],
-            'alt_text' => $data['alt_text'], 'storage_key' => $key, 'mime_type' => 'image/webp', 'width_px' => $targetWidth,
-            'height_px' => $targetHeight, 'size_bytes' => strlen($webp), 'status' => 'quarantined', 'uploaded_by_user_id' => $context->user->getKey(),
+            'alt_text' => $data['alt_text'], 'storage_key' => $key, 'mime_type' => $mime, 'width_px' => $width,
+            'height_px' => $height, 'size_bytes' => strlen($bytes), 'status' => 'quarantined', 'uploaded_by_user_id' => $context->user->getKey(),
             'created_at' => now(), 'updated_at' => now(),
         ]);
+        ScanStoredMedia::dispatch('website_media', $id)->afterCommit();
         $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation.website-media.uploaded', 'website_media', $id, null,
-            ['kind' => $data['kind'], 'mime_type' => 'image/webp', 'status' => 'quarantined'], $request->attributes->get('request_id'));
+            ['kind' => $data['kind'], 'mime_type' => $mime, 'status' => 'quarantined'], $request->attributes->get('request_id'));
 
         return response()->json(['data' => ['id' => $id, 'kind' => $data['kind'], 'title' => $data['title'], 'alt_text' => $data['alt_text'], 'status' => 'quarantined']], 201);
     }
@@ -107,9 +91,9 @@ final class WebsiteMediaController
     {
         $context = $this->context($request);
         abort_unless($permissions->organisation($context->user, $context, 'organisation.website.update'), 403);
-        abort_if(app()->environment('production'), 503, 'Media approval requires the configured malware scanning workflow.');
         $row = DB::table('organisation_website_media')->where('organisation_id', $context->organisation->getKey())->where('public_id', $media)->first() ?? abort(404);
         abort_unless(Storage::disk('website')->exists($row->storage_key), 404);
+        abort_unless($row->scanner_status === 'clean', 409, 'The image cannot be approved until malware scanning reports it clean.');
         DB::table('organisation_website_media')->where('id', $row->id)->update(['status' => 'approved', 'updated_at' => now()]);
         $this->clearPublicCache($context->organisation->getKey());
         $audit->handle($context->organisation->getKey(), $context->user->getKey(), 'organisation.website-media.approved', 'website_media', $media,
@@ -144,7 +128,8 @@ final class WebsiteMediaController
     public function publicImage(string $hostname, string $media, ResolvePublicWebsiteHost $hosts): mixed
     {
         $domain = $hosts->handle($hostname);
-        $row = DB::table('organisation_website_media')->where('organisation_id', $domain->organisation_id)->where('public_id', $media)->where('status', 'approved')->first() ?? abort(404);
+        $row = DB::table('organisation_website_media')->where('organisation_id', $domain->organisation_id)->where('public_id', $media)
+            ->where('status', 'approved')->where('scanner_status', 'clean')->first() ?? abort(404);
         abort_unless(Storage::disk('website')->exists($row->storage_key), 404);
 
         return response(Storage::disk('website')->get($row->storage_key), 200, [

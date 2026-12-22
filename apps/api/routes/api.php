@@ -1,10 +1,13 @@
 <?php
 
+use App\Domains\Security\MalwareScanner;
 use App\Http\Controllers\Api\V1\AuditController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\MfaController;
 use App\Http\Controllers\Api\V1\Invitations\InvitationController;
 use App\Http\Controllers\Api\V1\Organisations\OrganisationController;
 use App\Http\Controllers\Api\V1\Platform\PlatformAccessController;
+use App\Http\Controllers\Api\V1\Platform\PlatformConsoleController;
 use App\Http\Controllers\Api\V1\Platform\PlatformOrganisationController;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
@@ -24,12 +27,15 @@ Route::prefix('v1')->group(function (): void {
         try {
             DB::select('select 1');
             Redis::connection()->ping();
+            if (! app(MalwareScanner::class)->clean('Vanora dependency readiness probe.')) {
+                return response()->json(['status' => 'unavailable'], 503);
+            }
         } catch (Throwable) {
             return response()->json(['status' => 'unavailable'], 503);
         }
 
         return response()->json(['status' => 'ready']);
-    })->name('ready');
+    })->middleware('throttle:60,1,readiness')->name('ready');
 
     Route::get('/auth/email/verify/{id}/{hash}', [AuthController::class, 'verifyEmail'])
         ->middleware(['signed', 'throttle:6,1,email-verification'])
@@ -41,11 +47,17 @@ Route::prefix('v1')->group(function (): void {
     Route::prefix('platform')->middleware(['auth:sanctum', 'account.active', 'verified', 'platform.mfa'])->group(function (): void {
         Route::post('/users/{user}/roles', [PlatformAccessController::class, 'assign']);
         Route::delete('/users/{user}/roles/{role}', [PlatformAccessController::class, 'revoke']);
-        Route::post('/users/{user}/suspend', [PlatformAccessController::class, 'suspend']);
         Route::post('/users/{user}/reactivate', [PlatformAccessController::class, 'reactivate']);
+        Route::post('/users/{user}/suspend', [PlatformAccessController::class, 'suspend']);
         Route::get('/audit-events', [AuditController::class, 'platform']);
         Route::get('/organisations', [PlatformOrganisationController::class, 'index']);
         Route::get('/organisations/{organisation}', [PlatformOrganisationController::class, 'show']);
+        Route::get('/organisations/{organisation}/memberships', [PlatformConsoleController::class, 'memberships']);
+        Route::get('/overview', [PlatformConsoleController::class, 'overview']);
+        Route::get('/users', [PlatformConsoleController::class, 'users']);
+        Route::get('/bookings', [PlatformConsoleController::class, 'bookings']);
+        Route::get('/websites', [PlatformConsoleController::class, 'websites']);
+        Route::get('/system', [PlatformConsoleController::class, 'system']);
         Route::post('/organisations/{organisation}/review', [PlatformOrganisationController::class, 'review']);
         Route::post('/organisations/{organisation}/request-information', [PlatformOrganisationController::class, 'requestInformation']);
         Route::post('/organisations/{organisation}/approve', [PlatformOrganisationController::class, 'approve']);
@@ -57,6 +69,14 @@ Route::prefix('v1')->group(function (): void {
     Route::prefix('auth')->name('auth.')->group(function (): void {
         Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:5,1,registration')->name('register');
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:5,1,login')->name('login');
+        Route::middleware(['auth:sanctum', 'account.active'])->prefix('/mfa')->group(function (): void {
+            Route::get('/status', [MfaController::class, 'status']);
+            Route::post('/setup', [MfaController::class, 'setup'])->middleware('throttle:5,1,mfa-setup');
+            Route::post('/confirm', [MfaController::class, 'confirm'])->middleware('throttle:5,1,mfa-confirm');
+            Route::post('/challenge', [MfaController::class, 'challenge'])->middleware('throttle:5,1,mfa-challenge');
+            Route::post('/recovery-codes', [MfaController::class, 'regenerateRecoveryCodes'])->middleware('throttle:3,1,mfa-recovery');
+            Route::delete('/', [MfaController::class, 'disable'])->middleware('throttle:3,1,mfa-disable');
+        });
         Route::post('/forgot-password', [AuthController::class, 'forgotPassword'])->middleware('throttle:3,1,password-recovery')->name('password.email');
         Route::post('/reset-password', [AuthController::class, 'resetPassword'])->middleware('throttle:5,1,password-reset')->name('password.reset');
         Route::middleware(['auth:sanctum'])->group(function (): void {

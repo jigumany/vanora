@@ -1,6 +1,59 @@
 import { expect, type Page } from '@playwright/test';
+import { createHmac } from 'node:crypto';
 
 export const password = 'Vanora browser fixture 2026!';
+const totpSecrets = new Map<string, string>([['platform-browser@example.test', 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP']]);
+let lastTotpCounter = 0;
+
+function base32Bytes(secret: string) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = '';
+  for (const character of secret.replace(/=+$/, '').toUpperCase()) {
+    const value = alphabet.indexOf(character);
+    if (value < 0) throw new Error('Authenticator key is invalid.');
+    bits += value.toString(2).padStart(5, '0');
+  }
+  const bytes: number[] = [];
+  for (let index = 0; index + 8 <= bits.length; index += 8) bytes.push(Number.parseInt(bits.slice(index, index + 8), 2));
+  return Buffer.from(bytes);
+}
+
+async function authenticatorCode(secret: string) {
+  let counter = Math.floor(Date.now() / 30_000);
+  if (counter <= lastTotpCounter) {
+    await new Promise((resolve) => setTimeout(resolve, (lastTotpCounter + 1) * 30_000 - Date.now() + 500));
+    counter = Math.floor(Date.now() / 30_000);
+  }
+  lastTotpCounter = counter;
+  const counterBytes = Buffer.alloc(8);
+  counterBytes.writeBigUInt64BE(BigInt(counter));
+  const digest = createHmac('sha1', base32Bytes(secret)).update(counterBytes).digest();
+  const offset = digest[digest.length - 1] & 0x0f;
+  const number = (digest.readUInt32BE(offset) & 0x7fffffff) % 1_000_000;
+  return number.toString().padStart(6, '0');
+}
+
+export async function completeMfa(page: Page, email: string, credential = password) {
+  if (!new URL(page.url()).pathname.endsWith('/mfa')) await page.goto('/mfa');
+  const setupButton = page.getByRole('button', { name: 'Set up authenticator' });
+  if (await setupButton.isVisible().catch(() => false)) {
+    await setupButton.click();
+    const manualKey = (await page.locator('code').textContent())?.trim();
+    if (!manualKey) throw new Error('MFA enrollment did not display its manual setup key.');
+    totpSecrets.set(email.toLowerCase(), manualKey);
+  }
+  const secret = totpSecrets.get(email.toLowerCase());
+  if (!secret) throw new Error(`No isolated test authenticator is configured for ${email}.`);
+  const currentPassword = page.getByLabel('Current password');
+  if (await currentPassword.isVisible().catch(() => false)) await currentPassword.fill(credential);
+  const code = await authenticatorCode(secret);
+  await page.getByLabel(/Authenticator or recovery code|Six-digit authenticator code/).fill(code);
+  await page.getByRole('button', { name: /Enable MFA|Verify and continue/ }).click();
+  const continueButton = page.getByRole('link', { name: /continue/i });
+  await expect(continueButton).toBeVisible();
+  await continueButton.click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/(app|platform)$/);
+}
 
 export async function login(page: Page, email: string, credential = password) {
   await page.bringToFront();
@@ -8,6 +61,9 @@ export async function login(page: Page, email: string, credential = password) {
   await page.getByLabel('Email', { exact: true }).fill(email);
   await page.getByLabel('Password', { exact: true }).fill(credential);
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toMatch(/\/(mfa|app)$/);
+  if (new URL(page.url()).pathname.endsWith('/mfa')) await completeMfa(page, email, credential);
+  if (new URL(page.url()).pathname.endsWith('/platform')) await page.goto('/app');
   await expect(page.getByRole('heading', { name: /^Welcome,/ })).toBeVisible();
 }
 
@@ -64,9 +120,13 @@ export async function register(page: Page, email: string, firstName: string) {
 }
 
 export async function createOrganisation(page: Page, name: string, slug: string) {
+  const ownerEmail = await page.locator('main').innerText().then((text) => text.match(/[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}/)?.[0] ?? '');
+  if (!ownerEmail) throw new Error('Could not determine the current owner email for MFA setup.');
   await page.getByLabel('Organisation name').fill(name);
   await page.getByLabel('Unique URL slug').fill(slug);
   await page.getByRole('button', { name: 'Create organisation', exact: true }).click();
+  await expect(page).toHaveURL(/\/mfa$/);
+  await completeMfa(page, ownerEmail);
   await expect(page.getByLabel('Selected organisation').getByRole('option', { name, exact: true })).toHaveCount(1);
   await page.getByLabel('Selected organisation').selectOption({ label: name });
   await expect(page.locator('form').filter({ hasText: 'Organisation profile' }).getByLabel('Name', { exact: true })).toHaveValue(name);

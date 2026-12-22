@@ -3,6 +3,8 @@
 namespace App\Domains\Organisations\Actions;
 
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Identity\Actions\RevokeUserSessions;
+use App\Domains\Identity\RequiresMfa;
 use App\Enums\MembershipStatus;
 use App\Enums\UserStatus;
 use App\Models\AccessRole;
@@ -14,7 +16,7 @@ use Illuminate\Validation\ValidationException;
 
 final class ManageMembership
 {
-    public function __construct(private readonly RecordAuditEvent $audit) {}
+    public function __construct(private readonly RecordAuditEvent $audit, private readonly RequiresMfa $requiresMfa, private readonly RevokeUserSessions $revokeSessions) {}
 
     public function handle(Organisation $organisation, User $actor, OrganisationMembership $target, string $operation, ?string $roleKey, ?string $correlationId): OrganisationMembership
     {
@@ -22,6 +24,8 @@ final class ManageMembership
             $lockedOrganisation = Organisation::query()->whereKey($organisation->getKey())->lockForUpdate()->firstOrFail();
             $membership = OrganisationMembership::query()->whereKey($target->getKey())->where('organisation_id', $lockedOrganisation->getKey())->lockForUpdate()->firstOrFail();
             $before = ['role' => $membership->role()->value('key'), 'status' => (string) $membership->getRawOriginal('status')];
+            $targetUser = User::query()->whereKey($membership->user_id)->lockForUpdate()->firstOrFail();
+            $wasPrivileged = $this->requiresMfa->check($targetUser);
             $actorMembership = OrganisationMembership::query()->where('organisation_id', $lockedOrganisation->getKey())->where('user_id', $actor->getKey())->where('status', MembershipStatus::Active->value)->firstOrFail();
 
             if ($operation !== 'leave') {
@@ -52,6 +56,10 @@ final class ManageMembership
                 $membership->status = $newStatus;
             }
             $membership->save();
+            if ($wasPrivileged || $this->requiresMfa->check($targetUser)) {
+                $targetUser->forceFill(['two_factor_version' => (int) $targetUser->two_factor_version + 1])->save();
+                $this->revokeSessions->handle($targetUser);
+            }
 
             $this->audit->handle(
                 $lockedOrganisation->getKey(), $actor->getKey(), 'membership.'.$operation,

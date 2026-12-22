@@ -19,6 +19,9 @@ class DatabaseSeeder extends Seeder
         }
 
         $this->call(AccessControlSeeder::class);
+        if (filled(config('vanora.super_admin.email'))) {
+            $this->call(SuperAdminSeeder::class);
+        }
         $this->call(OperationalCatalogueSeeder::class);
         $this->call(InventoryCatalogueSeeder::class);
         $this->call(InventoryAccessSeeder::class);
@@ -28,6 +31,7 @@ class DatabaseSeeder extends Seeder
         $this->call(Phase06PermissionsSeeder::class);
         $this->call(ComplianceDocumentTypeSeeder::class);
         if (config('vanora.seed_operational_demo')) {
+            $this->call(LocalDemoAccessSeeder::class);
             $this->call(PrestonOperationsSeeder::class);
             $this->call(PrestonQuotationSeeder::class);
         }

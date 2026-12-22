@@ -27,7 +27,11 @@ export function AuthForm({ mode }: { mode: Mode }) {
       await api(mode === 'login' ? '/auth/login' : '/auth/register', { method: 'POST', body: JSON.stringify(data) });
       if (mode === 'login') {
         const invitation = new URLSearchParams(window.location.hash.slice(1));
-        window.location.assign(invitation.has('invitation_id') ? `/invitations/accept#${invitation.toString()}` : '/app');
+        if (invitation.has('invitation_id')) window.location.assign(`/invitations/accept#${invitation.toString()}`);
+        else {
+          const security = await api<{ required: boolean; enrolled: boolean; verified_for_session: boolean; email_verified: boolean }>('/auth/mfa/status');
+          window.location.assign(security.required && !security.verified_for_session ? '/mfa' : '/app');
+        }
       }
       else setMessage('Account created. Check your email for the verification link, then sign in.');
     } catch (error) {

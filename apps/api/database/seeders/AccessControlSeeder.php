@@ -56,6 +56,11 @@ class AccessControlSeeder extends Seeder
             'platform.organisations.approve' => 'Approve organisation applications',
             'platform.organisations.suspend' => 'Suspend and reactivate organisations',
             'platform.audit.view' => 'View platform audit events',
+            'platform.users.view' => 'View limited platform user account details',
+            'platform.users.manage' => 'Suspend or reactivate platform user accounts',
+            'platform.bookings.view' => 'View booking operations across platform tenants',
+            'platform.websites.view' => 'View tenant website publication status',
+            'platform.operations.view' => 'View platform service and queue health summaries',
         ];
         foreach ($org + $platform as $key => $description) {
             Permission::query()->updateOrCreate(['key' => $key], ['description' => $description]);
