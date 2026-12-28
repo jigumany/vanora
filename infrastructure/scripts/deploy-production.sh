@@ -40,21 +40,20 @@ trap deploy_failed EXIT
 
 compose config --quiet
 compose pull api web caddy
-database_volume_exists=0
-if docker volume inspect vanora-production_postgres_data >/dev/null 2>&1; then database_volume_exists=1; fi
 compose up -d postgres redis clamav
 for attempt in $(seq 1 60); do
   if compose exec -T postgres pg_isready >/dev/null 2>&1; then break; fi
   if [[ "$attempt" -eq 60 ]]; then echo 'Database dependency did not become ready.' >&2; exit 1; fi
   sleep 2
 done
-if (( database_volume_exists )); then
+application_schema_exists="$(compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Atqc \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='migrations'\"")"
+if [[ "$application_schema_exists" == "1" ]]; then
   BACKUP_RUN_ID="$backup_run_id" COMPOSE_FILE="$compose_file" COMPOSE_ENV_FILE="$APP_ENV_FILE" bash infrastructure/scripts/backup/backup-postgres.sh
 else
-  echo 'Initial deployment: no existing PostgreSQL volume, so the pre-migration backup is not applicable.'
+  echo 'Initial deployment: no application migration schema exists, so the pre-migration backup is not applicable.'
 fi
 compose run --rm api php artisan migrate --force
-if (( database_volume_exists )); then
+if [[ "$application_schema_exists" == "1" ]]; then
   compose run --rm --no-deps api php artisan backups:record-run "$backup_run_id" success
 fi
 compose up -d api web horizon scheduler nginx caddy
