@@ -152,6 +152,8 @@ services:
     networks: [data]
     image: redis:7.4.3-alpine
     restart: unless-stopped
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?set REDIS_PASSWORD from the secret manager}
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD from the secret manager}"]
     volumes:
       - redis_data:/data
