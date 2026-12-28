@@ -2,9 +2,9 @@ name: Backend quality
 on:
   workflow_call: {}
   push:
-    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml']
+    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml', '.github/workflows/deploy-production.yml']
   pull_request:
-    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml']
+    paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml', '.github/workflows/deploy-production.yml']
 jobs:
   quality:
     runs-on: ubuntu-latest

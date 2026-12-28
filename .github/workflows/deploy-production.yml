@@ -7,8 +7,8 @@ on:
         required: true
         type: string
       previous_release:
-        description: Last known good 40-character Git commit SHA for application-only rollback
-        required: true
+        description: Last known good deployed commit SHA for rollback (leave blank for the first deployment)
+        required: false
         type: string
 permissions:
   contents: read
@@ -45,8 +45,10 @@ jobs:
         run: |
           [[ "$RELEASE_TAG" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RELEASE_TAG" == "$SOURCE_SHA" ]]
-          [[ "$PREVIOUS_RELEASE" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$PREVIOUS_RELEASE" != "$RELEASE_TAG" ]]
+          if [[ -n "$PREVIOUS_RELEASE" ]]; then
+            [[ "$PREVIOUS_RELEASE" =~ ^[a-f0-9]{40}$ ]]
+            [[ "$PREVIOUS_RELEASE" != "$RELEASE_TAG" ]]
+          fi
           [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9/_-]+$ ]]
           [[ "$DEPLOY_ENV_FILE" =~ ^/[A-Za-z0-9/_.-]+$ ]]
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
