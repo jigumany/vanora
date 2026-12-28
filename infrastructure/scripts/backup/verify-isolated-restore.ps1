@@ -14,10 +14,11 @@ function Invoke-Compose {
 }
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('vanora-restore-'+[guid]::NewGuid().ToString('N'))
-$restoreName = 'vanora-restore-'+[guid]::NewGuid().ToString('N')
+$restoreDatabase = 'vanora_restore_'+[guid]::NewGuid().ToString('N').Substring(0, 12)
 $encryptionName = 'vanora-encrypt-'+[guid]::NewGuid().ToString('N')
+$postgresId = $null
 $apiId = $null
-$restoreCreated = $false
+$restoreDatabaseCreated = $false
 $encryptionCreated = $false
 New-Item -ItemType Directory -Path $tempRoot | Out-Null
 try {
@@ -46,24 +47,25 @@ try {
     Invoke-Docker cp "${encryptionName}:/tmp/restored.dump" (Join-Path $tempRoot 'restored.dump')
     Invoke-Docker cp "${encryptionName}:/tmp/restored-media.tar.gz" (Join-Path $tempRoot 'restored-media.tar.gz')
 
-    [byte[]]$randomPassword = New-Object byte[] 32
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($randomPassword)
-    $restorePassword = [Convert]::ToBase64String($randomPassword).TrimEnd('=').Replace('+', 'x').Replace('/', 'y')
-    Invoke-Docker run --detach --rm --network none --tmpfs '/var/lib/postgresql/data:rw,nosuid,size=1g' --name $restoreName --env "POSTGRES_PASSWORD=$restorePassword" postgis/postgis:17-3.5 | Out-Null
-    $restoreCreated = $true
-    Invoke-Docker exec $restoreName sh -ec 'attempt=0; until pg_isready -U postgres; do attempt=$((attempt+1)); [ "$attempt" -lt 60 ] || exit 1; sleep 2; done'
-    Invoke-Docker cp (Join-Path $tempRoot 'restored.dump') "${restoreName}:/tmp/restore.dump"
-    Invoke-Docker exec $restoreName pg_restore --exit-on-error --no-owner --no-acl --username postgres --dbname postgres /tmp/restore.dump
-    Invoke-Docker cp (Join-Path $tempRoot 'restored-media.tar.gz') "${restoreName}:/tmp/restore-media.tar.gz"
-    Invoke-Docker exec $restoreName sh -ec 'mkdir -p /tmp/restored-media; tar -xzf /tmp/restore-media.tar.gz -C /tmp/restored-media; test -s /tmp/restored-media/private/phase08-restore/fixture.txt'
-    $summary = (Invoke-Docker exec $restoreName psql --username postgres --dbname postgres --tuples-only --no-align --field-separator '|' --command 'SELECT (SELECT COUNT(*) FROM migrations), (SELECT COUNT(*) FROM organisations), (SELECT COUNT(*) FROM audit_events), (SELECT COUNT(*) FROM pg_constraint WHERE contype = ''f'')').Trim()
+    Invoke-Docker exec --env "RESTORE_DATABASE=$restoreDatabase" $postgresId sh -ec 'createdb --username="$POSTGRES_USER" "$RESTORE_DATABASE"'
+    $restoreDatabaseCreated = $true
+    Invoke-Docker cp (Join-Path $tempRoot 'restored.dump') "${postgresId}:/tmp/phase08-restored.dump"
+    # Use a fresh database on the isolated acceptance PostgreSQL service. This
+    # keeps the restore target separate from the source without starting a
+    # second memory-heavy PostgreSQL server.
+    Invoke-Docker exec --env "RESTORE_DATABASE=$restoreDatabase" $postgresId sh -ec 'psql --username="$POSTGRES_USER" --dbname="$RESTORE_DATABASE" --command "CREATE EXTENSION postgis"; pg_restore --list /tmp/phase08-restored.dump | awk "/ EXTENSION - postgis(_topology)?([[:space:]]|$)/ || / COMMENT - EXTENSION postgis(_topology)?([[:space:]]|$)/ { next } { print }" > /tmp/phase08-restore.list; pg_restore --use-list=/tmp/phase08-restore.list --exit-on-error --no-owner --no-acl --username="$POSTGRES_USER" --dbname="$RESTORE_DATABASE" /tmp/phase08-restored.dump'
+    Invoke-Docker cp (Join-Path $tempRoot 'restored-media.tar.gz') "${encryptionName}:/tmp/restore-media.tar.gz"
+    Invoke-Docker exec $encryptionName sh -ec 'mkdir -p /tmp/restored-media; tar -xzf /tmp/restore-media.tar.gz -C /tmp/restored-media; test -s /tmp/restored-media/private/phase08-restore/fixture.txt'
+    $summary = (Invoke-Docker exec --env "RESTORE_DATABASE=$restoreDatabase" $postgresId psql --username vanora --dbname $restoreDatabase --tuples-only --no-align --field-separator '|' --command 'SELECT (SELECT COUNT(*) FROM migrations), (SELECT COUNT(*) FROM organisations), (SELECT COUNT(*) FROM audit_events), (SELECT COUNT(*) FROM pg_constraint WHERE contype = ''f'')').Trim()
     $parts = $summary.Split('|')
     if ($parts.Count -ne 4 -or [int]$parts[0] -lt 1 -or [int]$parts[1] -lt 100 -or [int]$parts[2] -lt 20000 -or [int]$parts[3] -lt 1) {
         throw "Restored application dataset or relational constraints were not found: $summary"
     }
     Write-Host "Encrypted isolated restore passed: $($parts[0]) migrations, $($parts[1]) synthetic organisations, $($parts[2]) synthetic audit events, $($parts[3]) foreign keys, and private media fixture present."
 } finally {
-    if ($restoreCreated) { try { Invoke-Docker rm --force $restoreName 2>$null | Out-Null } catch { Write-Warning 'Could not remove the isolated restore container during cleanup.' } }
+    if ($restoreDatabaseCreated -and $postgresId -match '^[a-f0-9]{64}$') {
+        try { Invoke-Docker exec --env "RESTORE_DATABASE=$restoreDatabase" $postgresId sh -ec 'dropdb --if-exists --force --username="$POSTGRES_USER" "$RESTORE_DATABASE"; rm -f /tmp/phase08-restored.dump /tmp/phase08-restore.list' 2>$null | Out-Null } catch { Write-Warning 'Could not remove the isolated restore database and dump from the verification container.' }
+    }
     if ($encryptionCreated) { try { Invoke-Docker rm --force $encryptionName 2>$null | Out-Null } catch { Write-Warning 'Could not remove the isolated encryption helper container during cleanup.' } }
     if ($apiId -match '^[a-f0-9]{64}$') {
         try {

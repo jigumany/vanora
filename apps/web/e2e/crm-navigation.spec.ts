@@ -88,8 +88,14 @@ test('CRM shell remains mounted and aligned through route changes and browser hi
     spacer.style.height = '720px';
     element.append(spacer);
   });
-  await workspace.evaluate(element => { element.scrollTop = 180; });
-  await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+  await workspace.evaluate(element => {
+    // Set a stable history-restoration position without sampling the smooth
+    // scroll animation halfway through its movement.
+    element.style.scrollBehavior = 'auto';
+    element.scrollTop = 180;
+    element.style.removeProperty('scroll-behavior');
+  });
+  await expect.poll(() => workspace.evaluate(element => element.scrollTop)).toBe(180);
   const savedScroll = await workspace.evaluate(element => element.scrollTop);
   await navigation.getByRole('link', { name: 'Customers', exact: true }).click();
   await expect(page).toHaveURL(/\/app\/customers$/);

@@ -122,6 +122,13 @@ export function ProviderPhase05({ organisationId, permissions }: { organisationI
     return (!date || (time && new Date(time).toLocaleDateString('sv-SE', { timeZone: 'Europe/London' }) === date))
       && (item.reference + ' ' + item.customer_name).toLowerCase().includes(search.toLowerCase());
   });
+  const driverOptions = new Map<string, string>();
+  for (const driver of candidates?.drivers ?? []) {
+    if (driver.id) driverOptions.set(driver.id, driver.reference?.trim() || `Driver ${driver.id.slice(-6)}`);
+  }
+  for (const pair of candidates?.eligible_vehicle_driver_pairs ?? []) {
+    if (pair.driver_id && !driverOptions.has(pair.driver_id)) driverOptions.set(pair.driver_id, `Driver ${pair.driver_id.slice(-6)}`);
+  }
   const lanes = [
     { label: 'Needs confirmation', icon: 'alert', colour: 'amber', rows: matches.filter(item => ['awaiting_confirmation','booking_requested'].includes(item.status)) },
     { label: 'Needs allocation', icon: 'truck', colour: 'blue', rows: matches.filter(item => item.status === 'confirmed' && item.allocation_status !== 'allocated') },
@@ -150,13 +157,13 @@ export function ProviderPhase05({ organisationId, permissions }: { organisationI
             <div className="booking-fields">
               <label>Confirmed collection window start<input id="booking-start" type="datetime-local" /></label><label>Operational resource start<input id="operational-start" type="datetime-local" /></label><label>Collection window length (minutes)<input id="collection-window" type="number" min="15" max="480" defaultValue="60" /></label><label>Full operational duration (minutes)<input id="operational-duration" type="number" min="30" max="1440" defaultValue="180" /></label>
               <button disabled={busy} onClick={() => { const collection = (document.getElementById('booking-start') as HTMLInputElement).value; const operational = (document.getElementById('operational-start') as HTMLInputElement).value; if (!collection || !operational) { report('Enter both schedule start times before confirming.', 'error'); return; } void action(`${base}/${selected.id}/schedule`, { confirmed_start_at: new Date(collection).toISOString(), operational_start_at: new Date(operational).toISOString(), collection_window_minutes: Number((document.getElementById('collection-window') as HTMLInputElement).value), duration_minutes: Number((document.getElementById('operational-duration') as HTMLInputElement).value) }, 'Schedule confirmed.') }} className="btn is-primary">Confirm schedule</button>
-              <label>Driver<select value={driverId} onChange={event => setDriverId(event.target.value)}><option value="">Choose driver</option>{candidates?.drivers.map(driver => <option value={driver.id} key={driver.id}>{driver.reference}</option>)}</select></label>
+              <label>Driver<select value={driverId} onChange={event => setDriverId(event.target.value)}><option value="">Choose driver</option>{Array.from(driverOptions, ([id, reference]) => <option value={id} key={id}>{reference}</option>)}</select></label>
               <label>Vehicle<select value={vehicleId} onChange={event => setVehicleId(event.target.value)}><option value="">Choose vehicle</option>{candidates?.vehicles.map(vehicle => <option value={vehicle.vehicle_id} key={vehicle.vehicle_id}>{vehicle.reference ?? vehicle.vehicle_id} · {vehicle.status}</option>)}</select></label><label className="crm-v2-checkbox"><input type="checkbox" checked={manualOverride} onChange={(event) => setManualOverride(event.target.checked)} />Approve a vehicle that needs manual capacity assessment</label><label>Capacity assessment or reassignment reason<input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} /></label>
               <button disabled={busy || !driverId || !vehicleId} onClick={() => void action(phase05ApiPaths(organisationId, selected.id).allocation, { driver_id: driverId, vehicle_id: vehicleId, manual_capacity_override: manualOverride, reason: overrideReason || null }, 'Resources allocated.')} className="btn is-primary">Allocate resources</button><button disabled={busy} onClick={() => window.confirm("Cancel this booking?") && void action(`${base}/${selected.id}/cancel`, { reason: 'Provider cancelled after operational review.' }, 'Booking cancelled.')} className="btn is-danger">Cancel booking</button>
             </div>
 
             {candidates && <div className="pad">{candidates.eligible_vehicle_driver_pairs.map(pair => <button key={pair.vehicle_id + pair.driver_id} className="btn" disabled={!pair.eligible} onClick={() => { setVehicleId(pair.vehicle_id); setDriverId(pair.driver_id); }}>
-              {candidates.drivers.find(driver => driver.id === pair.driver_id)?.reference} · {pair.vehicle_id} · {pair.eligible ? 'Select' : pair.reasons.join(', ')}
+              {driverOptions.get(pair.driver_id)} · {pair.vehicle_id} · {pair.eligible ? 'Select' : pair.reasons.join(', ')}
             </button>)}</div>}
           </details>}
           <div className="pad"><h3>Activity</h3>{selected.milestones?.length ? selected.milestones.map((item,index) => <p key={index}>{publicStatus(item.status)} · {formatBookingTime(item.occurred_at, selected.timezone)}</p>) : <small>No recorded milestones</small>}</div>
