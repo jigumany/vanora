@@ -54,7 +54,9 @@ else
   echo 'Initial deployment: no existing PostgreSQL volume, so the pre-migration backup is not applicable.'
 fi
 compose run --rm api php artisan migrate --force
-compose run --rm --no-deps api php artisan backups:record-run "$backup_run_id" success
+if (( database_volume_exists )); then
+  compose run --rm --no-deps api php artisan backups:record-run "$backup_run_id" success
+fi
 compose up -d api web horizon scheduler nginx caddy
 for attempt in $(seq 1 60); do
   if compose exec -T api php artisan vanora:check-readiness >/dev/null 2>&1; then break; fi

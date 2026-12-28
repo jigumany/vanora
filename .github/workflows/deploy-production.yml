@@ -115,8 +115,8 @@ jobs:
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
-          GHCR_READ_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}
-          GHCR_USERNAME: ${{ secrets.GHCR_USERNAME }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GHCR_USERNAME: ${{ github.actor }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           PREVIOUS_RELEASE: ${{ inputs.previous_release }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
@@ -125,7 +125,7 @@ jobs:
         run: |
           [[ "$GHCR_USERNAME" =~ ^[A-Za-z0-9-]+$ ]]
           IMAGE_OWNER="${IMAGE_OWNER,,}"
-          printf '%s' "$GHCR_READ_TOKEN" | ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
+          printf '%s' "$GITHUB_TOKEN" | ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
           set +e
           ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '$DEPLOY_PATH/releases/$RELEASE_TAG' && APP_ENV_FILE='$DEPLOY_ENV_FILE' BACKUP_ENV_FILE='/etc/vanora/backup.env' VANORA_RELEASE='$RELEASE_TAG' PREVIOUS_RELEASE='$PREVIOUS_RELEASE' VANORA_API_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-api' VANORA_WEB_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-web' bash infrastructure/scripts/deploy-production.sh"
