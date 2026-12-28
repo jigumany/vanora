@@ -9,6 +9,7 @@ umask 077
 compose_file="${COMPOSE_FILE:-compose.production.yaml}"
 compose() { docker compose --env-file "$APP_ENV_FILE" -f "$compose_file" "$@"; }
 backup_run_id="$(date -u +%Y%m%dT%H%M%SZ)"
+backup_completed=false
 
 if [[ ! "$VANORA_RELEASE" =~ ^[a-f0-9]{40}$ ]]; then
   echo 'VANORA_RELEASE must be the checked-out 40-character Git commit SHA.' >&2
@@ -20,13 +21,6 @@ if [[ -n "${PREVIOUS_RELEASE:-}" && ! "$PREVIOUS_RELEASE" =~ ^[a-f0-9]{40}$ ]]; 
 fi
 if [[ ! -r "$APP_ENV_FILE" ]]; then echo 'Production environment file is not readable.' >&2; exit 2; fi
 backup_env_file="${BACKUP_ENV_FILE:-/etc/vanora/backup.env}"
-if [[ ! -r "$backup_env_file" ]]; then echo 'Encrypted off-site backup configuration is not readable.' >&2; exit 2; fi
-# This file is root-owned and group-readable by the deployment account. Keep
-# its values shell-compatible and never place it in the source release tree.
-set -a
-# shellcheck disable=SC1090
-source "$backup_env_file"
-set +a
 
 deploy_failed() {
   status=$?
@@ -48,12 +42,32 @@ for attempt in $(seq 1 60); do
 done
 application_schema_exists="$(compose exec -T postgres sh -c "psql -U \"\$POSTGRES_USER\" -d \"\$POSTGRES_DB\" -Atqc \"SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name='migrations'\"")"
 if [[ "$application_schema_exists" == "1" ]]; then
-  BACKUP_RUN_ID="$backup_run_id" COMPOSE_FILE="$compose_file" COMPOSE_ENV_FILE="$APP_ENV_FILE" bash infrastructure/scripts/backup/backup-postgres.sh
+  set +e
+  migration_status="$(compose run --rm --no-deps api php artisan migrate:status --pending=1 --no-ansi 2>&1)"
+  migration_status_exit=$?
+  set -e
+
+  if [[ "$migration_status_exit" -eq 0 && "$migration_status" == *"No pending migrations"* ]]; then
+    echo 'No pending database migrations; skipping the pre-migration backup.'
+  elif [[ "$migration_status_exit" -eq 1 && "$migration_status" == *"Pending"* ]]; then
+    if [[ ! -r "$backup_env_file" ]]; then echo 'Pending database migrations require readable encrypted off-site backup configuration.' >&2; exit 2; fi
+    # This file is root-owned and group-readable by the deployment account. Keep
+    # its values shell-compatible and never place it in the source release tree.
+    set -a
+    # shellcheck disable=SC1090
+    source "$backup_env_file"
+    set +a
+    BACKUP_RUN_ID="$backup_run_id" COMPOSE_FILE="$compose_file" COMPOSE_ENV_FILE="$APP_ENV_FILE" bash infrastructure/scripts/backup/backup-postgres.sh
+    backup_completed=true
+  else
+    echo 'Could not confirm pending migration status; refusing to deploy.' >&2
+    exit 1
+  fi
 else
   echo 'Initial deployment: no application migration schema exists, so the pre-migration backup is not applicable.'
 fi
 compose run --rm api php artisan migrate --force
-if [[ "$application_schema_exists" == "1" ]]; then
+if [[ "$backup_completed" == true ]]; then
   compose run --rm --no-deps api php artisan backups:record-run "$backup_run_id" success
 fi
 compose up -d api web horizon scheduler nginx caddy
