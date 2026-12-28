@@ -5,10 +5,14 @@ After=docker.service network-online.target
 
 [Service]
 Type=oneshot
-User=vanora-backup
-Group=docker
+User=vanora-deploy
+Group=vanora-deploy
+SupplementaryGroups=docker
 WorkingDirectory=/opt/vanora/current
 EnvironmentFile=/etc/vanora/backup.env
+Environment=APP_ENV_FILE=/etc/vanora/production.env
+Environment=COMPOSE_ENV_FILE=/etc/vanora/production.env
+Environment=COMPOSE_FILE=compose.production.yaml
 ExecStart=/usr/bin/bash /opt/vanora/current/infrastructure/scripts/backup/backup-postgres.sh
 UMask=0077
 NoNewPrivileges=true

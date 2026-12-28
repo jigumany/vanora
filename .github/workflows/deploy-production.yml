@@ -40,6 +40,8 @@ jobs:
           SOURCE_SHA: ${{ github.sha }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
         run: |
           [[ "$RELEASE_TAG" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RELEASE_TAG" == "$SOURCE_SHA" ]]
@@ -47,6 +49,8 @@ jobs:
           [[ "$PREVIOUS_RELEASE" != "$RELEASE_TAG" ]]
           [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9/_-]+$ ]]
           [[ "$DEPLOY_ENV_FILE" =~ ^/[A-Za-z0-9/_.-]+$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -82,6 +86,29 @@ jobs:
           printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/vanora_deploy"
           printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/vanora_deploy" "$HOME/.ssh/known_hosts"
+      - name: Transfer deployment files to the VPS release directory
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          release_dir="$DEPLOY_PATH/releases/$RELEASE_TAG"
+          archive="$RUNNER_TEMP/vanora-deploy-$RELEASE_TAG.tar.gz"
+          tar -C "$GITHUB_WORKSPACE" -czf "$archive" \
+            compose.production.yaml \
+            infrastructure/docker/caddy/Caddyfile \
+            infrastructure/docker/nginx/production.conf \
+            infrastructure/docker/postgres/init.sql \
+            infrastructure/scripts/deploy-production.sh \
+            infrastructure/scripts/backup/backup-postgres.sh \
+            infrastructure/scripts/backup/vanora-backup.service \
+            infrastructure/scripts/backup/vanora-backup.timer
+          ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "install -d -m 0750 '$release_dir'"
+          ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            "$DEPLOY_USER@$DEPLOY_HOST" "tar -xzf - -C '$release_dir'" < "$archive"
+          rm -f "$archive"
       - name: Authenticate host and deploy behind the production environment approval
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
@@ -99,7 +126,7 @@ jobs:
           printf '%s' "$GHCR_READ_TOKEN" | ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
           set +e
           ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd '$DEPLOY_PATH' && APP_ENV_FILE='$DEPLOY_ENV_FILE' VANORA_RELEASE='$RELEASE_TAG' PREVIOUS_RELEASE='$PREVIOUS_RELEASE' VANORA_API_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-api' VANORA_WEB_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-web' bash infrastructure/scripts/deploy-production.sh"
+            "cd '$DEPLOY_PATH/releases/$RELEASE_TAG' && APP_ENV_FILE='$DEPLOY_ENV_FILE' BACKUP_ENV_FILE='/etc/vanora/backup.env' VANORA_RELEASE='$RELEASE_TAG' PREVIOUS_RELEASE='$PREVIOUS_RELEASE' VANORA_API_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-api' VANORA_WEB_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-web' bash infrastructure/scripts/deploy-production.sh"
           deploy_status=$?
           ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" 'docker logout ghcr.io >/dev/null 2>&1 || true'
           exit "$deploy_status"
