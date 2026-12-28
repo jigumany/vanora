@@ -1,5 +1,6 @@
 name: Backend quality
 on:
+  workflow_call: {}
   push:
     paths: ['apps/api/**', 'infrastructure/docker/**', 'compose*.yaml', '.github/workflows/backend.yml']
   pull_request:

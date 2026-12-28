@@ -27,20 +27,20 @@ $user->forceFill([
 $role = AccessRole::query()->where('key', 'platform.super_administrator')->firstOrFail();
 $user->platformRoles()->syncWithoutDetaching([$role->getKey() => ['assigned_by' => $user->getKey()]]);
 
-// Stable approved preview tenant used only by the isolated responsive website journey.
+// Stable local Man with a Van preview tenant used only by isolated browser journeys.
 $previewId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 DB::table('organisations')->updateOrInsert(['public_id' => $previewId], [
-    'name' => 'Vanora Preview Logistics', 'slug' => 'vanora-preview-logistics', 'type' => 'transport_company',
-    'contact_email' => 'hello@example.test', 'contact_phone' => null, 'country_code' => 'GB',
+    'name' => 'Man with a Van', 'slug' => 'man-with-a-van-preston', 'type' => 'transport_company',
+    'contact_email' => 'mtibayi@gmail.com', 'contact_phone' => '07383 719954', 'country_code' => 'GB',
     'timezone' => 'Europe/London', 'currency' => 'GBP', 'status' => 'active', 'verification_status' => 'approved',
     'created_by' => $user->getKey(), 'created_at' => now(), 'updated_at' => now(),
 ]);
 $previewOrganisationId = (int) DB::table('organisations')->where('public_id', $previewId)->value('id');
 DB::table('organisation_website_settings')->updateOrInsert(['organisation_id' => $previewOrganisationId], [
-    'brand_name' => 'Vanora Preview Logistics', 'service_area_label' => 'Preston & Lancashire', 'tagline' => 'Local moves. Made easy.',
-    'headline' => 'A smooth move starts here.', 'supporting_text' => 'Tell us what you need moved and we’ll help you get started.',
-    'brand_palette' => 'mva_blue_lime', 'contact_email' => 'hello@example.test', 'contact_phone' => null,
-    'whatsapp_phone' => null, 'opening_hours' => json_encode(['Monday–Friday: 09:00–17:00'], JSON_THROW_ON_ERROR),
+    'brand_name' => 'Man with a Van', 'service_area_label' => 'Preston & Lancashire', 'tagline' => 'Local moves. Made easy.',
+    'headline' => null, 'supporting_text' => 'One sofa or a whole flat? From Preston to wherever you\'re going, we make moving your stuff simple.',
+    'brand_palette' => 'mva_blue_lime', 'contact_email' => 'mtibayi@gmail.com', 'contact_phone' => '07383 719954',
+    'whatsapp_phone' => '07383 719954', 'opening_hours' => json_encode(['24 hours a day, seven days a week, subject to booking availability'], JSON_THROW_ON_ERROR),
     'status' => 'published', 'created_at' => now(), 'updated_at' => now(),
 ]);
 $previewService = DB::table('transport_services')->where('code', 'man-with-a-van')->first();

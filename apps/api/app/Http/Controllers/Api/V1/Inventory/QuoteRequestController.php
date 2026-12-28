@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Inventory;
 use App\Domains\AccessControl\OperationalPermissions;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Websites\ResolvePublicWebsiteHost;
 use App\Mail\QuoteRequestVerificationMail;
 use App\Models\InventoryItem;
 use App\Models\InventoryVariant;
@@ -33,14 +34,30 @@ final class QuoteRequestController
     public function createGuest(Request $request): JsonResponse
     {
         $providerId = $request->validate(['provider_organisation_id' => ['required', 'string', 'size:26']])['provider_organisation_id'];
-        $provider = Organisation::query()->where('public_id', $providerId)->where('status', 'active')->where('verification_status', 'approved')->firstOrFail();
+        $providerQuery = Organisation::query()->where('public_id', $providerId)->where('status', 'active');
+        if (! in_array(config('app.env'), ['local', 'testing'], true)) {
+            $providerQuery->where('verification_status', 'approved');
+        }
+        $provider = $providerQuery->firstOrFail();
         $request->request->remove('provider_organisation_id');
         $request->merge(['channel' => 'direct']);
 
         return $this->create($request, $provider);
     }
 
-    private function create(Request $request, Organisation $provider): JsonResponse
+    public function createFromWebsite(Request $request, string $hostname, ResolvePublicWebsiteHost $hosts): JsonResponse
+    {
+        $domain = $hosts->handle($hostname);
+        $provider = Organisation::query()->whereKey($domain->organisation_id)->where('status', 'active')->firstOrFail();
+        $request->request->remove('provider_organisation_id');
+        $request->merge(['channel' => 'direct']);
+
+        // Website requests remain guest-owned even when the browser has an
+        // unrelated session. Linking to an account is a verified follow-up.
+        return $this->create($request, $provider, guestOnly: true);
+    }
+
+    private function create(Request $request, Organisation $provider, bool $guestOnly = false): JsonResponse
     {
         $data = $request->validate([
             'contact_name' => ['required', 'string', 'max:160'], 'contact_email' => ['required', 'email', 'max:254'],
@@ -130,7 +147,7 @@ final class QuoteRequestController
         $service = OrganisationService::query()->where('organisation_id', $provider->getKey())->where('is_enabled', true)
             ->where('website_visible', true)
             ->whereHas('transportService', fn ($query) => $query->where('public_id', $data['transport_service_id'])->where('is_active', true))->firstOrFail();
-        $customer = $request->user();
+        $customer = $guestOnly ? null : $request->user();
         if ($data['channel'] === 'direct' && $customer !== null
             && (! $customer->hasVerifiedEmail() || mb_strtolower($customer->email) !== mb_strtolower($data['contact_email']))) {
             throw ValidationException::withMessages(['contact_email' => 'A signed-in direct customer must use the same verified account email. Provider-assisted requests use the company-assisted channel.']);

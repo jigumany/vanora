@@ -62,3 +62,8 @@ async function resolvePublicWebsiteUncached(hostname: string): Promise<PublicWeb
 // only concurrent requests for the same exact host; never retain tenant data
 // across requests or serve it under another hostname.
 export const resolvePublicWebsite = cache(resolvePublicWebsiteUncached);
+
+export function normalizePublicHostname(hostname: string): string {
+  // Local root is a development convenience for the configured MVA preview.
+  return process.env.NODE_ENV !== 'production' && hostname === 'localhost' ? 'mva.localhost' : hostname;
+}

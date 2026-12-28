@@ -1,12 +1,12 @@
 'use client';
 
-import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { api, Organisation, User } from '@/lib/browser-api';
 import { PlatformCatalogues } from '@/components/platform-catalogues';
 import { PlatformInventoryCatalogue } from '@/components/phase04-workspace';
 import { PlatformIntelligence } from '@/components/platform-intelligence';
 import { PlatformConsole } from '@/components/platform-console';
+import { EnterpriseShell } from '@/components/enterprise-shell';
 
 type Resource<T> = { data: T; meta?: { current_page: number; last_page: number; total: number } };
 type Membership = { user_id: string; name: string; email: string; account_status: string; membership_id: string; membership_status: string; role: string };
@@ -69,10 +69,7 @@ export default function PlatformPage() {
   const canApprove = permissions.includes('platform.organisations.approve');
   const canSuspend = permissions.includes('platform.organisations.suspend');
 
-  return <main className="mx-auto min-h-screen max-w-5xl px-5 py-10 sm:px-8">
-    <header className="flex items-center justify-between border-b pb-5"><Link href="/app" className="text-xl font-bold text-blue-800">Vanora · Platform</Link><Link href="/app" className="text-sm underline">Company workspace</Link></header>
-    <h1 className="mt-8 text-3xl font-bold">Platform administration</h1>
-    {user && permissions.length > 0 && <nav aria-label="Platform administration" className="mt-5 flex flex-wrap gap-2 text-sm">{['Overview', 'Organisations', 'Verification', 'Users', 'Bookings', 'Websites', 'AI Usage', 'System Health', 'Audit Logs', 'Settings'].map((label) => <a key={label} href={`#platform-${label.toLowerCase().replaceAll(' ', '-')}`} className="rounded border bg-white px-3 py-2 hover:bg-slate-50">{label}</a>)}</nav>}
+  return <EnterpriseShell kind="platform" title="Platform administration" user={user?.email ?? 'Checking platform access'} permissions={permissions}>
     <span id="platform-verification" /><h2 id="platform-organisations" className="mt-8 text-2xl font-semibold">Organisation verification</h2>
     {message && <p role="status" className="mt-4 rounded bg-slate-100 p-4 text-sm">{message}</p>}
     {user && permissions.length > 0 && <section className="mt-8 space-y-5">
@@ -95,5 +92,5 @@ export default function PlatformPage() {
     {user && permissions.length > 0 && <PlatformInventoryCatalogue permissions={permissions} />}
     {user && permissions.length > 0 && <PlatformIntelligence permissions={permissions} />}
     {user && permissions.length > 0 && <PlatformConsole permissions={permissions} />}
-  </main>;
+  </EnterpriseShell>;
 }

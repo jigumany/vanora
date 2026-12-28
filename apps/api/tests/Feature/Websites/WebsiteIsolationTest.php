@@ -1,8 +1,10 @@
 <?php
 
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Outbox\DeliverOutboxEvent;
 use App\Domains\Security\Jobs\ScanStoredMedia;
 use App\Domains\Security\MalwareScanner;
+use App\Mail\PublicContactEnquiryMail;
 use App\Models\OrganisationService;
 use App\Models\TransportService;
 use App\Models\User;
@@ -10,6 +12,7 @@ use App\Models\VehicleType;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
@@ -66,6 +69,49 @@ it('resolves a local preview only through the explicit exact hostname allowlist'
         ->assertOk()->assertJsonPath('data.reservation_created', false);
     $this->postJson('/api/v1/public/websites/127.0.0.1/availability/check', ['starts_at' => now()->addDay()->toIso8601String(), 'ends_at' => now()->addDay()->addHour()->toIso8601String()])
         ->assertNotFound();
+});
+
+it('stores a public contact enquiry for the resolved tenant and emails its active owner', function (): void {
+    Mail::fake();
+    [$owner, $organisation] = activeWebsiteOrganisation('Contact Preview', 'contact-preview');
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'brand_name' => 'Contact Preview',
+        'status' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
+    config(['websites.preview_hosts' => ['contact-preview.localhost' => $organisation->public_id]]);
+
+    $response = $this->postJson('/api/v1/public/websites/contact-preview.localhost/contact-enquiries', [
+        'name' => 'A Customer', 'email' => 'customer@example.test', 'phone' => '07383719954',
+        'subject' => 'Sofa collection', 'message' => 'Could you collect a sofa in Preston this week?',
+        'organisation_id' => '01J00000000000000000000000',
+    ])->assertCreated()->assertJsonPath('data.status', 'received');
+    $enquiryId = $response->json('data.id');
+    $this->assertDatabaseHas('public_contact_enquiries', [
+        'public_id' => $enquiryId, 'organisation_id' => $organisation->getKey(), 'email' => 'customer@example.test',
+    ]);
+    $event = DB::table('outbox_events')->where('event_type', 'website.contact-enquiry.created.v1')->where('aggregate_id', $enquiryId)->firstOrFail();
+    DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
+
+    app(DeliverOutboxEvent::class)->handle($event->id, 1);
+
+    Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo($owner->email)
+        && $mail->enquiry['email'] === 'customer@example.test');
+    expect(DB::table('outbox_events')->where('id', $event->id)->value('status'))->toBe('processed');
+});
+
+it('accepts a phone-only public contact enquiry when the customer has no email address', function (): void {
+    [, $organisation] = activeWebsiteOrganisation('Phone Contact Preview', 'phone-contact-preview');
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'brand_name' => 'Phone Contact Preview',
+        'status' => 'draft', 'created_at' => now(), 'updated_at' => now()]);
+    config(['websites.preview_hosts' => ['phone-contact-preview.localhost' => $organisation->public_id]]);
+
+    $response = $this->postJson('/api/v1/public/websites/phone-contact-preview.localhost/contact-enquiries', [
+        'name' => 'Phone Customer', 'phone' => '07700900123', 'subject' => 'Moving question',
+        'message' => 'Please call me about moving a sofa next week.',
+    ])->assertCreated()->assertJsonPath('data.status', 'received');
+
+    $this->assertDatabaseHas('public_contact_enquiries', [
+        'public_id' => $response->json('data.id'), 'organisation_id' => $organisation->getKey(),
+        'email' => null, 'phone' => '07700900123',
+    ]);
 });
 
 it('authorizes automatic TLS only for verified published tenant hosts and manages primary host safely', function (): void {

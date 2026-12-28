@@ -26,6 +26,12 @@ it('builds a parseable PDF with escaped operator supplied strings', function ():
     expect($pdf)->toStartWith('%PDF-1.4')->toContain('xref')->toContain('%%EOF');
 });
 
+it('embeds the supplied brand logo in a quotation PDF when available', function (): void {
+    $pdf = app(SimplePdf::class)->render('Customer quotation', ['Quotation details'], '#1800FF', resource_path('branding/man-with-a-van-master-logo.png'));
+
+    expect($pdf)->toContain('/Subtype /Image')->toContain('/Im1 Do')->toContain('Customer quotation');
+});
+
 beforeEach(function (): void {
     $this->seed(AccessControlSeeder::class);
     $this->providerUser = User::factory()->create(['email_verified_at' => now()]);

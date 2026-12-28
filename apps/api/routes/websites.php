@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Inventory\QuoteRequestController;
+use App\Http\Controllers\Api\V1\Websites\PublicContactEnquiryController;
 use App\Http\Controllers\Api\V1\Websites\PublicWebsiteAvailabilityController;
 use App\Http\Controllers\Api\V1\Websites\PublicWebsiteCoverageController;
 use App\Http\Controllers\Api\V1\Websites\WebsiteController;
@@ -10,6 +12,8 @@ Route::get('public/websites/resolve', [WebsiteController::class, 'publicResolve'
 Route::get('public/websites/tls-authorize', [WebsiteController::class, 'authorizeTls'])->middleware('throttle:300,1,website-tls-authorize');
 Route::post('public/websites/{hostname}/availability/check', [PublicWebsiteAvailabilityController::class, 'check'])->middleware('throttle:20,1,website-public-availability');
 Route::post('public/websites/{hostname}/coverage/check', [PublicWebsiteCoverageController::class, 'check'])->middleware('throttle:30,1,website-public-coverage');
+Route::post('public/websites/{hostname}/contact-enquiries', [PublicContactEnquiryController::class, 'store'])->middleware('throttle:5,1,website-contact-enquiry');
+Route::post('public/websites/{hostname}/quote-requests', [QuoteRequestController::class, 'createFromWebsite'])->middleware('throttle:10,1,website-quote-request-create');
 Route::get('public/websites/{hostname}/media/{media}', [WebsiteMediaController::class, 'publicImage'])->middleware('throttle:120,1,website-media-public');
 
 Route::middleware(['auth:sanctum', 'account.active', 'verified'])

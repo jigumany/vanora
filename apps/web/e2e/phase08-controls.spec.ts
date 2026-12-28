@@ -1,9 +1,9 @@
 import { expect } from '@playwright/test';
 import { test } from './fixtures';
-import { browserApi, completeMfa, login, register } from './helpers';
+import { browserApi, createOrganisation, login, register } from './helpers';
 
 test('optional cookie choices default off and can be changed later', async ({ page, context }) => {
-  await page.goto('/');
+  await page.goto('http://mva.localhost:3000');
   const panel = page.getByRole('dialog', { name: 'Cookie preferences' });
   await expect(panel).toBeVisible();
   await expect(panel.getByLabel('Analytics')).not.toBeChecked();
@@ -14,7 +14,7 @@ test('optional cookie choices default off and can be changed later', async ({ pa
   const saved = await context.cookies();
   expect(saved.find((cookie) => cookie.name === 'vanora_cookie_preferences')?.value).toContain('%7B%22analytics%22%3Afalse%2C%22marketing%22%3Afalse%7D');
 
-  await page.getByRole('button', { name: 'Cookie preferences' }).click();
+  await page.getByRole('button', { name: 'Cookie settings' }).click();
   await expect(panel.getByLabel('Analytics')).not.toBeChecked();
   await panel.getByLabel('Analytics').check();
   await panel.getByRole('button', { name: 'Save preferences' }).click();
@@ -29,7 +29,7 @@ test('a verified user enrolls MFA, receives a platform role through an authorize
   const admin = await browser.newPage();
   try {
     await register(page, email, 'Phase08');
-    await completeMfa(page, email);
+    await createOrganisation(page, `Phase 08 MFA ${Date.now()}`, `phase08-mfa-${Date.now()}`);
 
     await login(admin, 'platform-browser@example.test');
     const me = await browserApi(page, '/auth/me');

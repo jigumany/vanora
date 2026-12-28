@@ -9,6 +9,10 @@ final class RequiresMfa
 {
     public function check(User $user): bool
     {
+        if (! config('mfa.enforcement_enabled', true)) {
+            return false;
+        }
+
         if ($user->platformRoles()->exists()) {
             return true;
         }

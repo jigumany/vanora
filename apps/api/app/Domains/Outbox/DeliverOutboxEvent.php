@@ -4,7 +4,9 @@ namespace App\Domains\Outbox;
 
 use App\Mail\BookingUpdateMail;
 use App\Mail\ComplianceExpiryReminderMail;
+use App\Mail\CrmCustomerMessageMail;
 use App\Mail\OrganisationInvitationMail;
+use App\Mail\PublicContactEnquiryMail;
 use App\Mail\QuotationUpdateMail;
 use App\Models\Quotation;
 use Illuminate\Support\Facades\Crypt;
@@ -44,6 +46,51 @@ final class DeliverOutboxEvent
                     ->where('organisations.id', $event->organisation_id)->first(['organisations.name', 'organisations.contact_email', 'users.email as owner_email']);
                 if ($organisation) {
                     Mail::to($organisation->contact_email ?: $organisation->owner_email)->send(new ComplianceExpiryReminderMail($organisation->name, $payload['expires_on'], $payload['reminder_type']));
+                }
+            } elseif ($event->event_type === 'website.contact-enquiry.created.v1') {
+                $enquiry = DB::table('public_contact_enquiries as enquiries')
+                    ->join('organisations', 'organisations.id', '=', 'enquiries.organisation_id')
+                    ->where('enquiries.organisation_id', $event->organisation_id)
+                    ->where('enquiries.public_id', $payload['enquiry_id'] ?? '')
+                    ->first(['enquiries.name', 'enquiries.email', 'enquiries.phone', 'enquiries.subject', 'enquiries.message', 'organisations.name as organisation_name', 'organisations.contact_email', 'organisations.created_by']);
+                if ($enquiry !== null) {
+                    $administrators = DB::table('organisation_memberships as memberships')
+                        ->join('access_roles as roles', 'roles.id', '=', 'memberships.role_id')
+                        ->join('users', 'users.id', '=', 'memberships.user_id')
+                        ->where('memberships.organisation_id', $event->organisation_id)
+                        ->where('memberships.status', 'active')
+                        ->whereIn('roles.key', ['organisation.owner', 'organisation.administrator'])
+                        ->pluck('users.email')->filter()->unique()->values()->all();
+                    $recipients = $administrators;
+                    if ($recipients === []) {
+                        $fallback = $enquiry->contact_email ?: DB::table('users')->where('id', $enquiry->created_by)->value('email');
+                        $recipients = is_string($fallback) && $fallback !== '' ? [$fallback] : [];
+                    }
+                    foreach ($recipients as $recipient) {
+                        Mail::to($recipient)->send(new PublicContactEnquiryMail([
+                            'name' => $enquiry->name, 'email' => $enquiry->email, 'phone' => $enquiry->phone,
+                            'subject' => $enquiry->subject, 'message' => $enquiry->message,
+                            'organisation' => $enquiry->organisation_name,
+                        ]));
+                    }
+                }
+            } elseif ($event->event_type === 'crm.message.email-requested.v1') {
+                if (config('mail.default') === 'log') {
+                    DB::table('crm_messages')->where('organisation_id', $event->organisation_id)->where('public_id', $payload['message_id'] ?? '')->update(['delivery_status' => 'not_configured', 'updated_at' => now()]);
+                } else {
+                    $message = DB::table('crm_messages as messages')
+                        ->join('crm_conversations as conversations', function ($join): void {
+                            $join->on('conversations.id', '=', 'messages.conversation_id')->on('conversations.organisation_id', '=', 'messages.organisation_id');
+                        })
+                        ->join('organisations', 'organisations.id', '=', 'messages.organisation_id')
+                        ->where('messages.organisation_id', $event->organisation_id)
+                        ->where('messages.public_id', $payload['message_id'] ?? '')
+                        ->where('messages.kind', 'email')->whereIn('messages.delivery_status', ['queued', 'failed'])
+                        ->first(['messages.id', 'messages.body', 'messages.subject', 'conversations.customer_email', 'organisations.name as organisation_name']);
+                    if ($message !== null) {
+                        Mail::to($message->customer_email)->send(new CrmCustomerMessageMail($message->organisation_name, $message->subject, $message->body));
+                        DB::table('crm_messages')->where('organisation_id', $event->organisation_id)->where('id', $message->id)->update(['delivery_status' => 'sent', 'sent_at' => now(), 'updated_at' => now()]);
+                    }
                 }
             } elseif (str_starts_with($event->event_type, 'Quotation')) {
                 $quotation = Quotation::query()->where('public_id', $payload['quotation_id'] ?? '')
@@ -89,6 +136,8 @@ final class DeliverOutboxEvent
                 : (str_starts_with($event->event_type, 'Quotation') ? ['quotation_id' => $payload['quotation_id'] ?? null, 'revision' => $payload['revision'] ?? null] : match ($event->event_type) {
                     'organisation.invitation.created.v1' => ['invitation_id' => $payload['invitation_id']],
                     'compliance.document.expiry-reminder.v1' => ['document_id' => $payload['document_id'], 'reminder_type' => $payload['reminder_type']],
+                    'website.contact-enquiry.created.v1' => ['enquiry_id' => $payload['enquiry_id']],
+                    'crm.message.email-requested.v1' => ['message_id' => $payload['message_id']],
                     default => ['organisation_id' => $payload['organisation_id']],
                 });
 
@@ -100,6 +149,9 @@ final class DeliverOutboxEvent
         } catch (\Throwable $exception) {
             $maxAttempts = config('vanora.outbox_max_attempts', 8);
             $delayMinutes = min(60, 2 ** min($attempt, 6));
+            if ($event->event_type === 'crm.message.email-requested.v1' && $attempt >= $maxAttempts) {
+                DB::table('crm_messages')->where('organisation_id', $event->organisation_id)->where('public_id', data_get($payload ?? [], 'message_id'))->update(['delivery_status' => 'failed', 'updated_at' => now()]);
+            }
             DB::table('outbox_events')->where('id', $eventId)->where('attempts', $attempt)->update([
                 'status' => $attempt >= $maxAttempts ? 'failed' : 'pending',
                 'available_at' => now()->addMinutes($delayMinutes), 'locked_at' => null,

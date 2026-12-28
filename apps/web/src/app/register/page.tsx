@@ -1,5 +1,6 @@
 import { AuthForm } from '@/components/AuthForm';
+import { PublicAuthLayout } from '@/components/public-auth-layout';
 
 export default function RegisterPage() {
-  return <AuthForm mode="register" />;
+  return <PublicAuthLayout><AuthForm mode="register" /></PublicAuthLayout>;
 }

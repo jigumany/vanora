@@ -91,7 +91,7 @@ final class WebsiteController
             'domains' => DB::table('organisation_website_domains')->where('organisation_id', $context->organisation->getKey())->orderBy('hostname')->get(['hostname', 'verified_at', 'is_active', 'is_primary', 'created_at']),
             'reviews' => DB::table('organisation_website_reviews')->where('organisation_id', $context->organisation->getKey())->orderByDesc('created_at')->get(['public_id as id', 'author_label', 'body', 'source_label', 'status', 'created_at']),
             'media' => DB::table('organisation_website_media')->where('organisation_id', $context->organisation->getKey())->orderByDesc('created_at')
-                ->get(['public_id as id', 'kind', 'title', 'alt_text', 'mime_type', 'width_px', 'height_px', 'size_bytes', 'status', 'created_at']),
+                ->get(['public_id as id', 'kind', 'title', 'alt_text', 'mime_type', 'width_px', 'height_px', 'size_bytes', 'status', 'scanner_status', 'created_at']),
         ]]);
     }
 

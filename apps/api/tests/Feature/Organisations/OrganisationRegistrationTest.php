@@ -27,6 +27,20 @@ it('creates a private organisation with an owner, audit record and outbox event 
     $this->assertDatabaseHas('outbox_events', ['organisation_id' => $organisation->getKey(), 'event_type' => 'organisation.created.v1']);
 });
 
+it('includes the current membership permissions in the organisation list for workspace navigation', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $owner = User::factory()->create();
+    $this->actingAs($owner, 'web');
+    $this->postJson('/api/v1/organisations', [
+        'name' => 'Workspace Navigation',
+        'slug' => 'workspace-navigation',
+        'type' => 'transport_company',
+    ])->assertCreated();
+
+    $response = $this->getJson('/api/v1/organisations')->assertOk();
+    expect($response->json('data.0.my_permissions'))->toContain('organisation.profile.update');
+});
+
 it('prevents an organisation A owner from reading or mutating organisation B', function (): void {
     $this->seed(AccessControlSeeder::class);
     $ownerA = User::factory()->create();

@@ -64,6 +64,19 @@ it('rejects foreign tenant fleet resources without mutating them', function (): 
     expect(DB::table('vehicles')->where('public_id', $foreign)->value('registration_number'))->toBe('FOREIGN1');
 });
 
+it('scopes vehicle reads to the requested organisation when one user belongs to both tenants', function (): void {
+    $vehicleType = VehicleType::query()->firstOrFail();
+    $vehicle = $this->postJson($this->base.'/vehicles', [
+        'registration_number' => 'SHARED01',
+        'vehicle_type_id' => $vehicleType->public_id,
+    ])->assertCreated()->json('data.id');
+    $organisationB = app(RegisterOrganisation::class)->handle($this->owner, [
+        'name' => 'Second Fleet', 'slug' => 'second-fleet', 'type' => 'transport_company',
+    ], null);
+
+    $this->getJson('/api/v1/organisations/'.$organisationB->public_id.'/vehicles/'.$vehicle)->assertNotFound();
+});
+
 it('quarantines and scans private vehicle images and scopes every image request to the active tenant', function (): void {
     $this->seed(OperationalCatalogueSeeder::class);
     Queue::fake();

@@ -17,7 +17,18 @@ concurrency:
   group: vanora-production-deployment
   cancel-in-progress: false
 jobs:
+  backend-quality:
+    name: Backend release gate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend.yml
+  frontend-quality:
+    name: Frontend release gate
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend.yml
   deploy:
+    needs: [backend-quality, frontend-quality]
     runs-on: ubuntu-latest
     environment: production
     steps:

@@ -11,6 +11,10 @@ class RequirePlatformMfa
 {
     public function handle(Request $request, Closure $next): Response
     {
+        if (! config('mfa.enforcement_enabled', true)) {
+            return $next($request);
+        }
+
         $user = $request->user();
         $verified = $user instanceof User && $user->two_factor_confirmed_at !== null && $request->hasSession()
             && $request->session()->get('mfa.user_id') === $user->getKey()

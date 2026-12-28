@@ -13,6 +13,8 @@ Route::middleware(['auth:sanctum', 'account.active', 'verified'])->group(functio
         Route::post('quote-requests/{quoteRequest}/quotations', [OrganisationQuotationController::class, 'store'])->middleware('throttle:20,1,quotation-create');
         Route::post('quote-requests/{quoteRequest}/routes/manual', [ManualRouteController::class, 'store'])->middleware('throttle:10,1,manual-route-input');
         Route::get('quotations/{quotation}', [OrganisationQuotationController::class, 'show']);
+        Route::get('quotations/{quotation}/document', [CustomerDocumentController::class, 'providerQuotation'])
+            ->middleware('throttle:30,1,provider-quotation-download');
         Route::post('quotations/{quotation}/calculate', [OrganisationQuotationController::class, 'calculate'])->middleware('throttle:20,1,quotation-calculate');
         Route::post('quotations/{quotation}/pricing-adjustments', [OrganisationQuotationController::class, 'adjustPricing'])->middleware('throttle:10,1,quotation-pricing-adjustment');
         Route::post('quotations/{quotation}/manual-price', [OrganisationQuotationController::class, 'manualPrice'])->middleware('throttle:10,1,quotation-manual-price');

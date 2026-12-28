@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { Action, Badge, DataTable, PageHeader, Panel, Pipeline, Search } from './crm-v2/ui';
 import { api, downloadPrivatePdf } from '@/lib/browser-api';
 
 type Booking = { id: string; reference: string; provider_name?: string; status: string; allocation_status?: string; fulfilment_status?: string; payment_status?: string; customer_name?: string; requested_start?: string | null; confirmed_start?: string | null; total_minor?: number; currency?: string; timezone?: string; milestones?: Array<{status:string;occurred_at:string}>; receipts?: Array<{id:string;amount_minor:number;currency:string;occurred_at:string}>; stops?: Array<{type:string;location:Record<string,unknown>;instructions?:string|null;contact?:{name?:string;telephone?:string|null}}>; change_orders?: Array<{id:string;status:string;reason:string;revised_total_minor:number;currency:string;scope_changes:unknown}> };
@@ -13,22 +14,212 @@ const money = formatBookingMoney;
 const publicStatus = (value: string) => ({ awaiting_confirmation: 'Booking requested — awaiting provider confirmation', confirmed: 'Booking confirmed', in_progress: 'Move in progress', cancelled: 'Booking cancelled', booking_requested: 'Booking request sent', booking_confirmed: 'Booking confirmed', job_started: 'Collection started', collection_confirmed: 'Items collected', in_transit: 'In transit', delivery_confirmed: 'Delivery completed', completed: 'Move completed' } as Record<string,string>)[value] ?? value.replaceAll('_',' ');
 
 export function ProviderPhase05({ organisationId, permissions }: { organisationId: string; permissions: string[] }) {
-  const [bookings, setBookings] = useState<Booking[]>([]); const [selected, setSelected] = useState<Booking | null>(null); const [notice, setNotice] = useState('Loading bookings…'); const [busy, setBusy] = useState(false); const [dispatchView, setDispatchView] = useState(false); const [candidates, setCandidates] = useState<{vehicles:Array<{vehicle_id:string;status:string}>;drivers:Array<{id:string;reference:string}>;assistants:Array<{id:string;reference:string}>;eligible_vehicle_driver_pairs:Array<{vehicle_id:string;driver_id:string;eligible:boolean;reasons:string[]}>} | null>(null);
-  const canView = permissions.includes('organisation.bookings.view'); const base = phase05ApiPaths(organisationId, '').bookings;
-  const refresh = useCallback(async (signal?: AbortSignal) => { if (!canView) { setBookings([]); setNotice('Booking access is not enabled for this membership.'); return; } try { const url = dispatchView ? `/organisations/${encodeURIComponent(organisationId)}/dispatch` : base; const result = await api<Resource<Booking[]>>(`${url}?per_page=50`, { signal }); if (!signal?.aborted) { setBookings(result.data); setNotice(''); } } catch (e) { if (!signal?.aborted) setNotice((e as Error).message); } }, [base, canView, dispatchView, organisationId]);
-  useEffect(() => { const c = new AbortController(); void Promise.resolve().then(() => refresh(c.signal)); return () => c.abort(); }, [refresh]);
-  async function action(path: string, body: object) { setBusy(true); try { const result = await api<Resource<Booking & { allocation_id?: string }>>(path, { method: 'POST', body: JSON.stringify(body) }); if (result.data && selected) { setSelected(path.endsWith('/allocate') ? { ...selected, allocation_status: result.data.status } : result.data); } setNotice('Booking updated.'); await refresh(); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }
-  async function recordPayment() { if (!selected) return; const amount = Number(window.prompt('Payment amount in minor units (for example £50.00 is 5000)')); const method = window.prompt('Payment method: cash, bank_transfer, external_card, or other') || 'other'; if (!Number.isSafeInteger(amount) || amount < 1) return; setBusy(true); try { await api(`/organisations/${encodeURIComponent(organisationId)}/bookings/${encodeURIComponent(selected.id)}/financial-entries`, { method: 'POST', body: JSON.stringify({ kind: 'payment', amount_minor: amount, currency: selected.currency ?? 'GBP', method, idempotency_key: crypto.randomUUID(), reason: 'External payment confirmed by operator.', occurred_at: new Date().toISOString() }) }); setNotice('Manual payment recorded.'); await refresh(); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }
-  async function issueChangeOrder() { if (!selected) return; const reason = window.prompt('Explain the commercial change'); if (!reason) return; const amount = Number(window.prompt('Price adjustment in minor units; use a negative amount for a reduction')); if (!Number.isSafeInteger(amount)) return; setBusy(true); try { await api(`/organisations/${encodeURIComponent(organisationId)}/bookings/${encodeURIComponent(selected.id)}/change-orders`, { method: 'POST', body: JSON.stringify({ reason, scope_changes: { summary: reason }, adjustment_minor: amount }) }); setNotice('Change order issued for customer approval.'); await refresh(); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }
-  async function findCandidates() { if (!selected) return; setBusy(true); try { const r = await api<{data:NonNullable<typeof candidates>}>(`/organisations/${encodeURIComponent(organisationId)}/dispatch/bookings/${encodeURIComponent(selected.id)}/candidates`); setCandidates(r.data); setNotice('Candidates refreshed against capacity, availability and eligibility.'); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }
-  return <section className="space-y-5 rounded-xl border border-slate-200 p-5"><header><h2 className="text-xl font-semibold">Bookings and dispatch</h2><p className="text-sm text-slate-600">Manage accepted commitments, schedule, resources and payments.</p></header>{notice && <p role="status" className="text-sm">{notice}</p>}<div className="flex gap-2"><button onClick={() => { setDispatchView(false); }} className="rounded border px-3 py-2 text-sm">Bookings</button><button onClick={() => { setDispatchView(true); }} className="rounded border px-3 py-2 text-sm">Dispatch schedule</button><button onClick={() => void refresh()} className="rounded border px-3 py-2 text-sm">Refresh</button></div><div className="grid gap-5 lg:grid-cols-[1fr_1.2fr]"><ul className="divide-y">{bookings.map((b) => <li key={b.id}><button onClick={() => { setSelected(b); setCandidates(null); }} className="w-full py-3 text-left"><strong>{b.reference}</strong> · {b.status}<span className="block text-sm text-slate-600">{b.customer_name ?? 'Customer'} · {money(b.total_minor, b.currency)}</span><span className="text-xs">{formatBookingTime(b.confirmed_start ?? b.requested_start, b.timezone)}</span></button></li>)}</ul>{selected && <article className="space-y-4 rounded-lg bg-slate-50 p-4"><h3 className="text-lg font-semibold">{selected.reference}</h3><p>Booking: {selected.status} · Allocation: {selected.allocation_status ?? 'pending'} · Fulfilment: {selected.fulfilment_status ?? 'not started'} · Payment: {selected.payment_status ?? 'unpaid'}</p><p>Total {money(selected.total_minor, selected.currency)}</p><label className="block text-sm">Confirmed collection window start<input id="booking-start" type="datetime-local" className="mt-1 block rounded border p-2" /></label><label className="block text-sm">Operational resource start<input id="operational-start" type="datetime-local" className="mt-1 block rounded border p-2" /></label><label className="block text-sm">Collection window length (minutes)<input id="collection-window" type="number" min="15" max="480" defaultValue="60" className="mt-1 block rounded border p-2" /></label><label className="block text-sm">Full operational duration (minutes)<input id="operational-duration" type="number" min="30" max="1440" defaultValue="180" className="mt-1 block rounded border p-2" /></label><button disabled={busy} onClick={() => { const collection = (document.getElementById('booking-start') as HTMLInputElement).value; const operational = (document.getElementById('operational-start') as HTMLInputElement).value; void action(`${base}/${selected.id}/schedule`, { confirmed_start_at: new Date(collection).toISOString(), operational_start_at: new Date(operational).toISOString(), collection_window_minutes: Number((document.getElementById('collection-window') as HTMLInputElement).value), duration_minutes: Number((document.getElementById('operational-duration') as HTMLInputElement).value) }); }} className="rounded bg-blue-700 px-3 py-2 text-white">Confirm schedule</button><label className="block text-sm">Driver workforce profile ID<input id="booking-driver" className="mt-1 block w-full rounded border p-2" /></label><label className="block text-sm">Vehicle ID<input id="booking-vehicle" className="mt-1 block w-full rounded border p-2" /></label><button disabled={busy} onClick={() => void findCandidates()} className="rounded border px-3 py-2">Find eligible resources</button><label className="flex items-center gap-2 text-sm"><input id="capacity-manual-override" type="checkbox" /> Approve a vehicle that needs manual capacity assessment</label><label className="block text-sm">Capacity assessment or reassignment reason<input id="capacity-override-reason" className="mt-1 block w-full rounded border p-2" /></label><button disabled={busy} onClick={() => void action(phase05ApiPaths(organisationId, selected.id).allocation, { driver_id: (document.getElementById('booking-driver') as HTMLInputElement).value, vehicle_id: (document.getElementById('booking-vehicle') as HTMLInputElement).value, manual_capacity_override: (document.getElementById('capacity-manual-override') as HTMLInputElement).checked, reason: (document.getElementById('capacity-override-reason') as HTMLInputElement).value || null })} className="rounded bg-slate-800 px-3 py-2 text-white">Allocate resources</button><button disabled={busy} onClick={() => void action(`${base}/${selected.id}/cancel`, { reason: 'Provider cancelled after operational review.' })} className="rounded border border-red-700 px-3 py-2 text-red-700">Cancel booking</button>{candidates && <div className="rounded border bg-white p-3 text-sm"><p className="font-semibold">Eligible vehicle and driver combinations</p><ul className="my-2 list-disc pl-5">{candidates.eligible_vehicle_driver_pairs.slice(0,10).map((pair) => <li key={`${pair.vehicle_id}-${pair.driver_id}`}>{pair.vehicle_id} · {pair.driver_id} · {pair.eligible ? 'eligible' : `review required${pair.reasons.length ? ` (${pair.reasons.join(', ')})` : ''}`}</li>)}</ul><p>Vehicles {candidates.vehicles.length} · Drivers {candidates.drivers.length} · Assistants {candidates.assistants.length}</p></div>}<button disabled={busy} onClick={() => void issueChangeOrder()} className="rounded border px-3 py-2">Issue change order</button><button disabled={busy} onClick={() => void recordPayment()} className="rounded border px-3 py-2">Record external payment</button></article>}</div></section>;
+  const [bookings, setBookings] = useState<Booking[]>([]);
+  const [selected, setSelected] = useState<Booking | null>(null);
+  const [notice, setNotice] = useState('');
+  const [noticeTone, setNoticeTone] = useState<'success' | 'error'>('success');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [dispatchView, setDispatchView] = useState(true);
+  const [driverId, setDriverId] = useState('');
+  const [vehicleId, setVehicleId] = useState('');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [manualOverride, setManualOverride] = useState(false);
+  const [candidates, setCandidates] = useState<{ vehicles: Array<{ vehicle_id: string; reference?: string; status: string }>; drivers: Array<{ id: string; reference: string }>; assistants: Array<{ id: string; reference: string }>; eligible_vehicle_driver_pairs: Array<{ vehicle_id: string; driver_id: string; eligible: boolean; reasons: string[] }> } | null>(null);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
+  const canView = permissions.includes('organisation.bookings.view');
+  const base = phase05ApiPaths(organisationId, '').bookings;
+  const report = (message: string, tone: 'success' | 'error' = 'success') => { setNotice(message); setNoticeTone(tone); };
+
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    if (!canView) {
+      setBookings([]);
+      report('Booking access is not enabled for this membership.', 'error');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setNotice('');
+    try {
+      const url = dispatchView ? `/organisations/${encodeURIComponent(organisationId)}/dispatch` : base;
+      const result = await api<Resource<Booking[]> & { meta: { last_page: number } }>(`${url}?page=${page}`, { signal });
+      if (!signal?.aborted) { setBookings(result.data); setPages(result.meta.last_page); }
+    } catch (error) {
+      if (!signal?.aborted) report((error as Error).message, 'error');
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [base, canView, dispatchView, organisationId, page]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => refresh(controller.signal));
+    return () => controller.abort();
+  }, [refresh]);
+
+  async function action(path: string, body: object, successMessage = 'Booking updated.') {
+    setBusy(true);
+    try {
+      const result = await api<Resource<Booking>>(path, { method: 'POST', body: JSON.stringify(body) });
+      if (selected && result.data) {
+        const updated = await api<Resource<Booking>>(base + '/' + selected.id);
+        setSelected(updated.data);
+      }
+      await refresh();
+      report(successMessage);
+    } catch (error) {
+      report((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function findCandidates() {
+    if (!selected) return;
+    setBusy(true);
+    try {
+      const result = await api<{ data: NonNullable<typeof candidates> }>(`/organisations/${encodeURIComponent(organisationId)}/dispatch/bookings/${encodeURIComponent(selected.id)}/candidates`);
+      setCandidates(result.data);
+      report('Eligible resources refreshed against capacity, availability and compliance.');
+    } catch (error) {
+      report((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const [filter, setFilter] = useState('All');
+  const [search, setSearch] = useState('');
+  const [date, setDate] = useState('');
+
+  const [record] = useState(() => typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('record'));
+  const canManage = permissions.includes('organisation.bookings.manage');
+  const open = useCallback(async (id: string, signal?: AbortSignal) => {
+    try {
+      const result = await api<Resource<Booking>>(base + '/' + encodeURIComponent(id), { signal });
+      if (signal?.aborted) return;
+      setSelected(result.data);
+      setCandidates(null);
+      setDriverId('');
+      setVehicleId('');
+      setManualOverride(false);
+      setOverrideReason('');
+      setNotice('');
+    } catch (error) {
+      if (!signal?.aborted) report((error as Error).message, 'error');
+    }
+  }, [base]);
+  useEffect(() => {
+    if (!record || !canView) return;
+    const controller = new AbortController();
+    void Promise.resolve().then(() => open(record, controller.signal));
+    return () => controller.abort();
+  }, [record, canView, open]);
+
+  const matches = bookings.filter(item => {
+    const time = item.confirmed_start ?? item.requested_start;
+    return (!date || (time && new Date(time).toLocaleDateString('sv-SE', { timeZone: 'Europe/London' }) === date))
+      && (item.reference + ' ' + item.customer_name).toLowerCase().includes(search.toLowerCase());
+  });
+  const lanes = [
+    { label: 'Needs confirmation', icon: 'alert', colour: 'amber', rows: matches.filter(item => ['awaiting_confirmation','booking_requested'].includes(item.status)) },
+    { label: 'Needs allocation', icon: 'truck', colour: 'blue', rows: matches.filter(item => item.status === 'confirmed' && item.allocation_status !== 'allocated') },
+    { label: 'Scheduled', icon: 'calendar', colour: 'green', rows: matches.filter(item => item.status === 'confirmed' && item.allocation_status === 'allocated') },
+    { label: 'In transit / completed', icon: 'clock', rows: matches.filter(item => ['in_progress','completed'].includes(item.status)) },
+  ] as const;
+  const rows = lanes.find(lane => lane.label === filter)?.rows ?? matches;
+  const journey = (item: Booking) => item.stops?.map(stop => String(stop.location.postcode ?? stop.location.address_line_1 ?? '—')).join(' → ');
+  const schedule = (item: Booking) => formatBookingTime(item.confirmed_start ?? item.requested_start, item.timezone);
+  return <>
+    {notice && <p role={noticeTone === 'error' ? 'alert' : 'status'} className={'crm-v2-notice is-' + noticeTone}>{notice}</p>}
+    {selected ? <>
+      <PageHeader title={selected.reference} description={selected.customer_name ?? 'Booking'}>
+        <button className="btn" onClick={() => { setSelected(null); setNotice(''); }}>Back to bookings</button>
+        <Badge status={selected.status}/>
+      </PageHeader>
+      <div className="workbench">
+        <Panel title="Journey" subtitle={schedule(selected)}>
+          <div className="pad">{selected.stops?.map(stop => <div key={stop.type} className="booking-stop">
+            <h3>{stop.type}</h3>
+            <p>{[stop.location.address_line_1, stop.location.city, stop.location.postcode].filter(Boolean).join(', ')}</p>
+            <p>{stop.contact?.name} · {stop.contact?.telephone}</p><small>{stop.instructions}</small>
+          </div>)}</div>
+          {canManage && <details className="pad"><summary>Schedule and allocation</summary>
+            <button className="btn" disabled={busy} onClick={() => void findCandidates()}>Find eligible resources</button>
+            <div className="booking-fields">
+              <label>Confirmed collection window start<input id="booking-start" type="datetime-local" /></label><label>Operational resource start<input id="operational-start" type="datetime-local" /></label><label>Collection window length (minutes)<input id="collection-window" type="number" min="15" max="480" defaultValue="60" /></label><label>Full operational duration (minutes)<input id="operational-duration" type="number" min="30" max="1440" defaultValue="180" /></label>
+              <button disabled={busy} onClick={() => { const collection = (document.getElementById('booking-start') as HTMLInputElement).value; const operational = (document.getElementById('operational-start') as HTMLInputElement).value; if (!collection || !operational) { report('Enter both schedule start times before confirming.', 'error'); return; } void action(`${base}/${selected.id}/schedule`, { confirmed_start_at: new Date(collection).toISOString(), operational_start_at: new Date(operational).toISOString(), collection_window_minutes: Number((document.getElementById('collection-window') as HTMLInputElement).value), duration_minutes: Number((document.getElementById('operational-duration') as HTMLInputElement).value) }, 'Schedule confirmed.') }} className="btn is-primary">Confirm schedule</button>
+              <label>Driver<select value={driverId} onChange={event => setDriverId(event.target.value)}><option value="">Choose driver</option>{candidates?.drivers.map(driver => <option value={driver.id} key={driver.id}>{driver.reference}</option>)}</select></label>
+              <label>Vehicle<select value={vehicleId} onChange={event => setVehicleId(event.target.value)}><option value="">Choose vehicle</option>{candidates?.vehicles.map(vehicle => <option value={vehicle.vehicle_id} key={vehicle.vehicle_id}>{vehicle.reference ?? vehicle.vehicle_id} · {vehicle.status}</option>)}</select></label><label className="crm-v2-checkbox"><input type="checkbox" checked={manualOverride} onChange={(event) => setManualOverride(event.target.checked)} />Approve a vehicle that needs manual capacity assessment</label><label>Capacity assessment or reassignment reason<input value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} /></label>
+              <button disabled={busy || !driverId || !vehicleId} onClick={() => void action(phase05ApiPaths(organisationId, selected.id).allocation, { driver_id: driverId, vehicle_id: vehicleId, manual_capacity_override: manualOverride, reason: overrideReason || null }, 'Resources allocated.')} className="btn is-primary">Allocate resources</button><button disabled={busy} onClick={() => window.confirm("Cancel this booking?") && void action(`${base}/${selected.id}/cancel`, { reason: 'Provider cancelled after operational review.' }, 'Booking cancelled.')} className="btn is-danger">Cancel booking</button>
+            </div>
+
+            {candidates && <div className="pad">{candidates.eligible_vehicle_driver_pairs.map(pair => <button key={pair.vehicle_id + pair.driver_id} className="btn" disabled={!pair.eligible} onClick={() => { setVehicleId(pair.vehicle_id); setDriverId(pair.driver_id); }}>
+              {candidates.drivers.find(driver => driver.id === pair.driver_id)?.reference} · {pair.vehicle_id} · {pair.eligible ? 'Select' : pair.reasons.join(', ')}
+            </button>)}</div>}
+          </details>}
+          <div className="pad"><h3>Activity</h3>{selected.milestones?.length ? selected.milestones.map((item,index) => <p key={index}>{publicStatus(item.status)} · {formatBookingTime(item.occurred_at, selected.timezone)}</p>) : <small>No recorded milestones</small>}</div>
+        </Panel>
+        <aside className="right-sticky"><Panel title="Booking summary">
+          <div className="pad"><strong className="num">{money(selected.total_minor, selected.currency)}</strong>
+            <p>Payment · {publicStatus(selected.payment_status ?? 'unpaid')}</p>
+            <p>Allocation · {selected.allocation_status ?? 'Pending'}</p>
+            <p>Fulfilment · {publicStatus(selected.fulfilment_status ?? 'not_started')}</p>
+            {selected.receipts?.map(payment => <p key={payment.id}>{money(payment.amount_minor,payment.currency)} · {formatBookingTime(payment.occurred_at)}</p>)}
+            {permissions.includes('organisation.payments.manage') && <details><summary>Record payment</summary>
+              <form className="booking-fields" onSubmit={event => {
+                event.preventDefault();
+                const values = new FormData(event.currentTarget);
+                void action(base + '/' + selected.id + '/financial-entries', { kind: 'payment', amount_minor: Math.round(Number(values.get('amount')) * 100), currency: selected.currency, method: values.get('method'), idempotency_key: crypto.randomUUID(), reason: 'External payment confirmed by operator.', occurred_at: new Date().toISOString() }, 'Payment recorded.');
+              }}><label>Amount (£)<input name="amount" required type="number" min="0.01" step="0.01"/></label>
+                <label>Method<select name="method"><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="external_card">Card</option><option value="other">Other</option></select></label>
+                <button className="btn primary" disabled={busy}>Save payment</button>
+              </form></details>}
+            {canManage && <details><summary>Issue change order</summary><form className="booking-fields" onSubmit={event => {
+              event.preventDefault();
+              const values = new FormData(event.currentTarget);
+              const reason = String(values.get('reason'));
+              void action(base + '/' + selected.id + '/change-orders', { reason, scope_changes: { summary: reason }, adjustment_minor: Math.round(Number(values.get('amount')) * 100) }, 'Change order issued.');
+            }}><label>Reason<input required name="reason"/></label><label>Adjustment (£)<input required type="number" step="0.01" name="amount"/></label><button disabled={busy} className="btn">Issue for approval</button></form></details>}
+          </div>
+        </Panel></aside>
+      </div>
+    </> : <>
+      <PageHeader title="Bookings & dispatch" description="Manage allocations and transport delivery from confirmation to completion.">
+        <div className="view-switch">{['Board','List'].map(name => <button key={name} className={dispatchView === (name === 'Board') ? 'active' : ''} onClick={() => { setDispatchView(name === 'Board'); setFilter('All'); setPage(1); }}>{name}</button>)}</div>
+        {permissions.includes('organisation.availability.view') && <Action href="/app/availability" icon="calendar">Availability</Action>}
+      </PageHeader>
+      {loading ? <p className="empty" role="status">Loading bookings…</p> : noticeTone === 'error' && notice ? <button className="btn" onClick={() => void refresh()}>Try again</button> : <>
+        <Pipeline selected={filter} onSelect={label => setFilter(label === filter ? 'All' : label)} stages={lanes.map(lane => ({ ...lane, count: lane.rows.length }))}/>
+        <div className="filters"><Search value={search} onChange={setSearch} placeholder="Search booking or customer…"/>
+          <label>Collection date <input type="date" value={date} onChange={event => setDate(event.target.value)}/></label>
+          <select aria-label="Booking status" value={filter} onChange={event => setFilter(event.target.value)}>
+            <option>All</option>{lanes.map(lane => <option key={lane.label}>{lane.label}</option>)}
+          </select>
+        </div>
+        {dispatchView ? <div className="board">{lanes.map(lane => <section key={lane.label} className="board-column">
+          <div className="board-title">{lane.label}<span className="pill">{lane.rows.length}</span></div>
+          {lane.rows.length && (filter === 'All' || filter === lane.label) ? lane.rows.map(item => <button key={item.id} className="card pad booking-card" onClick={() => void open(item.id)}>
+            <strong>{item.reference}</strong><span>{item.customer_name}</span><span>{journey(item)}</span><small>{schedule(item)}</small><Badge status={item.status}/>
+          </button>) : <div className="empty-board">No jobs</div>}
+        </section>)}</div> : <section className="card"><DataTable headers={['Reference','Customer','Journey','Collection','Allocation','Status','']} rows={rows.map(item => ({
+          id: item.id, cells: [item.reference,item.customer_name,journey(item),schedule(item),item.allocation_status,<Badge key="badge" status={item.status}/>,<button key="open" className="btn" onClick={() => void open(item.id)}>Open</button>],
+        }))}/></section>}
+        <div className="footer-row"><span>Page {page} of {pages}</span><div className="head-actions">
+          <button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+          <button className="btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</button>
+        </div></div>
+      </>}
+    </>}
+  </>;
 }
 
 export function CustomerBookingPortal() { return <BookingList endpoint="/customer/bookings" title="Your bookings" />; }
 export function DriverJobWorkspace() { return <BookingList endpoint="/driver/jobs" title="My assigned jobs" />; }
 function BookingList({ endpoint, title }: { endpoint: string; title: string }) {
   const [rows, setRows] = useState<Booking[]>([]); const [notice, setNotice] = useState('Loading…'); const [busy, setBusy] = useState(false);
-  const refresh = useCallback(async (signal?: AbortSignal) => { try { const r = await api<Resource<Booking[]>>(`${endpoint}?per_page=50`, { signal }); if (!signal?.aborted) { setRows(r.data); setNotice(''); } } catch (e) { if (!signal?.aborted) setNotice((e as Error).message); } }, [endpoint]);
+  const refresh = useCallback(async (signal?: AbortSignal) => { try { const r = await api<Resource<Booking[]>>(`${endpoint}?per_page=50`, { signal }, { redirectOnUnauthorized: endpoint !== '/customer/bookings' }); if (!signal?.aborted) { setRows(r.data); setNotice(''); } } catch (e) { if (!signal?.aborted) setNotice((e as Error).message); } }, [endpoint]);
   useEffect(() => { const c = new AbortController(); void Promise.resolve().then(() => refresh(c.signal)); return () => c.abort(); }, [refresh]);
   async function milestone(id: string, action: 'start' | 'collection_confirm' | 'transit' | 'delivery_confirm' | 'complete') { setBusy(true); try { await api(`/driver/jobs/${encodeURIComponent(id)}/milestones`, { method: 'POST', body: JSON.stringify({ action, ...(action === 'delivery_confirm' ? { recipient_name: window.prompt('Recipient name for proof of delivery') } : {}) }) }); await refresh(); setNotice('Job status updated.'); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }
   async function customerAction(path: string, body: object, message: string) { setBusy(true); try { await api(path, { method: 'POST', body: JSON.stringify(body) }); await refresh(); setNotice(message); } catch (e) { setNotice((e as Error).message); } finally { setBusy(false); } }

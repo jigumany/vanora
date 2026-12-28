@@ -56,7 +56,7 @@ it('sends provider-assisted guest access by email without returning its credenti
     expect(DB::table('audit_events')->where('action', 'quote_request.created')->where('subject_id', $request->public_id)->exists())->toBeTrue();
 });
 
-it('links only an authenticated direct customer whose verified email matches and does not create guest credentials', function (): void {
+it('links a matching authenticated customer when using the direct customer API', function (): void {
     $customer = User::factory()->create(['email' => 'guest@example.test', 'email_verified_at' => now()]);
     $response = $this->actingAs($customer, 'web')->postJson('/api/v1/quote-requests', $this->payload)->assertCreated();
     expect($response->json())->not->toHaveKey('guest_access_credential');
@@ -65,6 +65,21 @@ it('links only an authenticated direct customer whose verified email matches and
         ->and($request->contact_verified_at)->not->toBeNull()
         ->and($request->getRawOriginal('guest_credential_hash'))->toBeNull();
     Mail::assertNothingQueued();
+});
+
+it('keeps a website-originated quote as a verified guest request even with an unrelated signed-in session', function (): void {
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $this->provider->getKey(), 'brand_name' => 'Request Provider',
+        'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    config(['websites.preview_hosts' => ['request-provider.localhost' => $this->provider->public_id]]);
+    $other = app(RegisterOrganisation::class)->handle(User::factory()->create(), ['name' => 'Other Provider', 'slug' => 'other-request-provider', 'type' => 'transport_company'], null);
+    $customer = User::factory()->create(['email_verified_at' => now()]);
+    $payload = [...$this->payload, 'provider_organisation_id' => $other->public_id];
+
+    $response = $this->actingAs($customer, 'web')->postJson('/api/v1/public/websites/request-provider.localhost/quote-requests', $payload)->assertCreated();
+    $request = QuoteRequest::query()->where('public_id', $response->json('data.id'))->firstOrFail();
+    expect($request->customer_user_id)->toBeNull()->and($request->contact_verified_at)->toBeNull()
+        ->and((int) $request->provider_organisation_id)->toBe((int) $this->provider->getKey())
+        ->and($response->json('guest_access_credential'))->toBeString();
 });
 
 it('rejects mismatched authenticated customer email and a transport service not enabled by that provider', function (): void {
@@ -102,6 +117,19 @@ it('allows customers to find active providers with enabled services by name', fu
         ->assertJsonPath('data.0.id', $this->provider->public_id)
         ->assertJsonPath('data.0.services.0.id', $this->service->public_id)
         ->assertJsonMissingPath('data.0.organisation_id');
+});
+
+it('allows local MVA previews to quote an active draft provider while retaining the production approval gate', function (): void {
+    $this->provider->forceFill(['verification_status' => 'draft'])->save();
+
+    config()->set('app.env', 'local');
+    $this->getJson('/api/v1/quote-providers/'.$this->provider->public_id)->assertOk()
+        ->assertJsonPath('data.id', $this->provider->public_id);
+    $this->postJson('/api/v1/quote-requests', $this->payload)->assertCreated();
+
+    config()->set('app.env', 'production');
+    $this->getJson('/api/v1/quote-providers/'.$this->provider->public_id)->assertNotFound();
+    $this->postJson('/api/v1/quote-requests', $this->payload)->assertNotFound();
 });
 
 it('rejects coordinates outside WGS84 bounds before creating a request', function (): void {

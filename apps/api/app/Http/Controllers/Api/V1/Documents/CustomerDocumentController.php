@@ -2,15 +2,29 @@
 
 namespace App\Http\Controllers\Api\V1\Documents;
 
+use App\Domains\AccessControl\TenantContext;
 use App\Domains\Documents\SimplePdf;
 use App\Models\Booking;
 use App\Models\Quotation;
 use App\Models\QuoteRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 
 final class CustomerDocumentController
 {
+    public function providerQuotation(Request $request, string $organisation, string $quotation, SimplePdf $pdf): mixed
+    {
+        $context = $request->attributes->get(TenantContext::class);
+        abort_unless($context instanceof TenantContext, 404);
+        $request->validate(['revision' => ['sometimes', 'integer', 'min:1']]);
+        $entry = Quotation::query()->where('provider_organisation_id', $context->organisation->getKey())
+            ->where('public_id', $quotation)->with(['provider', 'quoteRequest', 'revisions.lineItems'])->firstOrFail();
+        Gate::authorize('view', [$entry, $context]);
+
+        return $this->quotationPdf($entry, $pdf, $request->integer('revision') ?: null);
+    }
+
     public function quotation(Request $request, string $quotation, SimplePdf $pdf): mixed
     {
         $request->validate(['revision' => ['sometimes', 'integer', 'min:1']]);
@@ -147,7 +161,8 @@ final class CustomerDocumentController
         foreach ($lines as $line) {
             array_push($wrapped, ...$this->wrap($line));
         }
-        $contents = $pdf->render('Customer quotation', $wrapped, $this->accentFor($quotation->provider_organisation_id));
+        $logo = str_contains(strtolower($brand), 'man with a van') ? resource_path('branding/man-with-a-van-master-logo.png') : null;
+        $contents = $pdf->render('Customer quotation', $wrapped, $this->accentFor($quotation->provider_organisation_id), $logo);
 
         return response($contents, 200, ['Content-Type' => 'application/pdf', 'Content-Disposition' => 'attachment; filename="quotation-'.$quotation->quote_number.'-r'.$revision->revision_number.'.pdf"', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
     }

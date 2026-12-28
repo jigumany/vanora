@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { CookiePreferences } from '@/components/cookie-preferences';
 import './globals.css';
+import './v12-reference.css';
+import './enterprise.css';
+import './crm-v2.css';
 
 export const metadata: Metadata = {
   title: 'Man with a Van | Preston & Lancashire',

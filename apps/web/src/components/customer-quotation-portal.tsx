@@ -24,7 +24,7 @@ export function CustomerQuotationPortal() {
   const [notice, setNotice] = useState('Loading your quotations…');
   const [busyId, setBusyId] = useState('');
   const refresh = useCallback(async (signal?: AbortSignal) => {
-    try { const response = await api<{ data: Quote[] }>('/customer/quotations', { signal }); if (!signal?.aborted) { setQuotes(response.data); setNotice(''); } }
+    try { const response = await api<{ data: Quote[] }>('/customer/quotations', { signal }, { redirectOnUnauthorized: false }); if (!signal?.aborted) { setQuotes(response.data); setNotice(''); } }
     catch (error) { if (!signal?.aborted) { const message=(error as Error).message; setNotice(message); if (message.toLowerCase().includes('unauthenticated') || message.toLowerCase().includes('unauthorized')) setNotice('Sign in to view quotations linked to your customer account. Verified guest requests remain available from the private quote access page.'); } }
   }, []);
   useEffect(() => { const controller = new AbortController(); const timer = window.setTimeout(() => void refresh(controller.signal), 0); return () => { window.clearTimeout(timer); controller.abort(); }; }, [refresh]);

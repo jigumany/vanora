@@ -15,7 +15,8 @@ async function signIn(account) {
     await page.getByLabel('Password', { exact: true }).fill(account.password);
     await page.getByRole('button', { name: 'Sign in', exact: true }).click();
     if (account.mfa) {
-      await expect(page).toHaveURL(/\/mfa$/);
+      try { await expect(page).toHaveURL(/\/mfa$/, { timeout: 60_000 }); }
+      catch { throw new Error(`${account.role}: sign-in did not reach the MFA gate within 60 seconds.`); }
       const enrollment = page.getByRole('button', { name: 'Set up authenticator' });
       const challenge = page.getByLabel(/Authenticator or recovery code|Six-digit authenticator code/);
       if (await enrollment.isVisible().catch(() => false)) {
@@ -26,7 +27,10 @@ async function signIn(account) {
       await page.screenshot({ path: resolve(artifacts, `${account.slug}-mfa-gate.png`) });
       console.log(`${account.role}: authenticated; privileged MFA enrollment/challenge is required.`);
     } else {
-      await expect(page.getByRole('heading', { name: /^Welcome,/ })).toBeVisible();
+      await expect(
+        page.getByRole('heading', { name: 'Business overview' })
+          .or(page.getByRole('status').filter({ hasText: 'Verify your email address before creating or opening an organisation.' })),
+      ).toBeVisible();
       await page.goto(`http://localhost:3000${account.path}`);
       await expect(page.getByRole('heading', { name: account.heading })).toBeVisible();
       console.log(`${account.role}: authenticated and role workspace loaded.`);
@@ -49,7 +53,17 @@ async function signIn(account) {
 try {
   const site = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   await site.goto('http://mva.localhost:3000/');
-  await expect(site.getByRole('heading', { name: /A demonstration moving and delivery service/ })).toBeVisible();
+  const cookies = site.getByRole('button', { name: 'Reject optional cookies' });
+  if (await cookies.isVisible()) await cookies.click();
+  await expect(site.getByRole('heading', { name: 'Moving sorted. No faff.', exact: true })).toBeVisible();
+  const desktopFooter = await site.locator('.mva-footer-grid').evaluate((grid) => Array.from(grid.children).map((child) => Math.round(child.getBoundingClientRect().top)));
+  if (new Set(desktopFooter).size !== 1) throw new Error('Desktop footer columns wrap onto multiple rows.');
+  for (const width of [1440, 768, 390, 320]) {
+    await site.setViewportSize({ width, height: 1000 });
+    const overflow = await site.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+    if (overflow) throw new Error(`Public website overflows at ${width}px.`);
+  }
+  await site.setViewportSize({ width: 1440, height: 1000 });
   await site.screenshot({ path: resolve(artifacts, 'mva-demo-desktop.png'), fullPage: true });
   await site.setViewportSize({ width: 390, height: 844 });
   await site.screenshot({ path: resolve(artifacts, 'mva-demo-mobile.png'), fullPage: true });

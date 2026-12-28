@@ -29,6 +29,7 @@ class DatabaseSeeder extends Seeder
         $this->call(PricingPermissionSeeder::class);
         $this->call(Phase05PermissionsSeeder::class);
         $this->call(Phase06PermissionsSeeder::class);
+        $this->call(Phase08CrmPermissionsSeeder::class);
         $this->call(ComplianceDocumentTypeSeeder::class);
         if (config('vanora.seed_operational_demo')) {
             $this->call(LocalDemoAccessSeeder::class);

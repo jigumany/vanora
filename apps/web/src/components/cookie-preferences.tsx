@@ -7,15 +7,20 @@ const cookieName = 'vanora_cookie_preferences';
 
 export function CookiePreferences() {
   const [visible, setVisible] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [hasSavedPreferences, setHasSavedPreferences] = useState(false);
   const [preferences, setPreferences] = useState<Preferences>({ analytics: false, marketing: false });
 
   useEffect(() => {
+    const openPreferences = () => setVisible(true);
+    window.addEventListener('vanora:open-cookie-preferences', openPreferences);
     const timer = window.setTimeout(() => {
       const saved = document.cookie.split('; ').find((cookie) => cookie.startsWith(`${cookieName}=`));
       if (saved) {
         try {
           const parsed = JSON.parse(decodeURIComponent(saved.slice(cookieName.length + 1))) as Partial<Preferences>;
           setPreferences({ analytics: parsed.analytics === true, marketing: parsed.marketing === true });
+          setHasSavedPreferences(true);
         } catch {
           setPreferences({ analytics: false, marketing: false });
           setVisible(true);
@@ -23,18 +28,24 @@ export function CookiePreferences() {
       } else {
         setVisible(true);
       }
+      setReady(true);
     }, 0);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('vanora:open-cookie-preferences', openPreferences);
+    };
   }, []);
 
   function save(value: Preferences) {
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
     document.cookie = `${cookieName}=${encodeURIComponent(JSON.stringify(value))}; Path=/; Max-Age=15552000; SameSite=Lax${secure}`;
     setPreferences(value);
+    setHasSavedPreferences(true);
     setVisible(false);
   }
 
-  if (!visible) return <button type="button" onClick={() => setVisible(true)} className="fixed bottom-3 left-3 z-40 rounded border bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow" aria-label="Cookie preferences">Cookie settings</button>;
+  if (!ready || (!visible && hasSavedPreferences)) return null;
+  if (!visible) return null;
 
   return <aside aria-label="Cookie preferences" className="fixed inset-x-3 bottom-3 z-50 mx-auto max-w-3xl rounded-xl border border-slate-300 bg-white p-4 text-slate-900 shadow-xl sm:p-5" role="dialog" aria-modal="false" aria-labelledby="cookie-preferences-title">
     <h2 id="cookie-preferences-title" className="text-lg font-semibold">Cookie preferences</h2>
@@ -48,4 +59,8 @@ export function CookiePreferences() {
       <button type="button" onClick={() => save({ analytics: false, marketing: false })} className="rounded border px-4 py-2 text-sm font-semibold">Reject optional cookies</button>
     </div>
   </aside>;
+}
+
+export function CookieSettingsTrigger() {
+  return <button type="button" className="mva-cookie-footer-link" onClick={() => window.dispatchEvent(new Event('vanora:open-cookie-preferences'))}>Cookie settings</button>;
 }

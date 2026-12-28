@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" role="img" aria-label="Illustrated medium moving van">
+  <rect width="900" height="600" fill="#efeff3"/><circle cx="744" cy="118" r="64" fill="#ccff00"/>
+  <rect y="440" width="900" height="160" fill="#d9d9e4"/><ellipse cx="450" cy="458" rx="345" ry="24" fill="#c2c2d0"/>
+  <path d="M120 245h445l122 103v119H120z" fill="#fff" stroke="#2549d8" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M565 260h81l91 84H565z" fill="#dce7ff" stroke="#2549d8" stroke-width="12"/>
+  <path d="M136 390h535v58H136z" fill="#ccff00"/><path d="M136 445h535v22H136z" fill="#2549d8"/>
+  <rect x="160" y="278" width="248" height="77" rx="5" fill="#f3f5fa"/><text x="182" y="327" font-family="Arial,sans-serif" font-size="28" font-weight="800" fill="#101a2d">MEDIUM VAN</text>
+  <circle cx="257" cy="466" r="44" fill="#101a2d"/><circle cx="257" cy="466" r="20" fill="#f3f5fa"/><circle cx="595" cy="466" r="44" fill="#101a2d"/><circle cx="595" cy="466" r="20" fill="#f3f5fa"/>
+</svg>

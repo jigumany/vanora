@@ -35,14 +35,24 @@ class OrganisationQuotationController extends Controller
     {
         $context = $request->attributes->get(TenantContext::class);
         Gate::authorize('viewAny', [Quotation::class, $context]);
-        $query = $this->query($context)->with(['quoteRequest.items', 'revisions.lineItems'])->orderByDesc('id');
+        $query = $this->query($context)->with(['quoteRequest.items', 'revisions.lineItems', 'quoteRequest' => fn ($requests) => $requests
+            ->withAggregate(['inventoryAnalyses as analysis_status' => fn ($analyses) => $analyses->orderByDesc('id')], 'status')])
+            ->orderByDesc('id');
+        $dates = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'sometimes|date_format:Y-m-d']);
+        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+            if (isset($dates[$key])) {
+                $query->whereDate('created_at', $operator, $dates[$key]);
+            }
+        }
         if ($request->filled('status')) {
             $query->where('status', $request->string('status')->toString());
         }
         if ($request->filled('search')) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $request->string('search')->toString()).'%';
             $query->where(function ($builder) use ($term): void {
-                $builder->where('quote_number', 'ilike', $term)->orWhereHas('quoteRequest', fn ($q) => $q->where('contact_name', 'ilike', $term)->orWhere('contact_email', 'ilike', $term));
+                $builder->where('quote_number', 'ilike', $term)->orWhereHas('quoteRequest', fn ($q) => $q->where('contact_name', 'ilike', $term)->orWhere('contact_email', 'ilike', $term)
+                    ->orWhere('journey->collection->postcode', 'ilike', $term)
+                    ->orWhere('journey->delivery->postcode', 'ilike', $term));
             });
         }
 

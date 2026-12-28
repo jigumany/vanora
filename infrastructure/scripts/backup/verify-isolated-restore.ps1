@@ -1,4 +1,4 @@
-param([string] $DockerContext = 'desktop-linux')
+param([string] $DockerContext = 'desktop-linux', [Parameter(Mandatory)][string] $ComposeProject)
 $ErrorActionPreference = 'Stop'
 Set-Location (Join-Path $PSScriptRoot '../../..')
 
@@ -10,7 +10,7 @@ function Invoke-Docker {
 }
 function Invoke-Compose {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]] $Arguments)
-    Invoke-Docker compose -f compose.yaml -f compose.e2e.yaml -f compose.verify.yaml @Arguments
+    Invoke-Docker compose --project-name $ComposeProject -f compose.yaml -f compose.e2e.yaml -f compose.verify.yaml @Arguments
 }
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('vanora-restore-'+[guid]::NewGuid().ToString('N'))
@@ -26,10 +26,16 @@ try {
     if ($postgresId -notmatch '^[a-f0-9]{64}$' -or $apiId -notmatch '^[a-f0-9]{64}$') {
         throw 'The dedicated verification PostgreSQL and API containers must be running.'
     }
+    $postgresProject = (Invoke-Docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' $postgresId | Out-String).Trim()
+    $postgresVolume = (Invoke-Docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}' $postgresId | Out-String).Trim()
+    $apiProject = (Invoke-Docker inspect --format '{{ index .Config.Labels "com.docker.compose.project" }}' $apiId | Out-String).Trim()
+    if ($postgresProject -ne $ComposeProject -or $apiProject -ne $ComposeProject -or $postgresVolume -ne ($ComposeProject+'_verification_postgres_data')) {
+        throw "Refusing backup exercise: source containers or PostgreSQL volume do not match isolated project '$ComposeProject'."
+    }
 
     Invoke-Docker exec $postgresId sh -ec 'pg_dump --format=custom --no-owner --no-acl --username="$POSTGRES_USER" --dbname=vanora_test --file=/tmp/phase08-acceptance.dump'
     Invoke-Docker cp "${postgresId}:/tmp/phase08-acceptance.dump" (Join-Path $tempRoot 'database.dump')
-    Invoke-Docker exec $apiId sh -ec 'mkdir -p storage/app/private/phase08-restore; printf "phase08 isolated restore fixture\n" > storage/app/private/phase08-restore/fixture.txt; tar -C storage/app -czf /tmp/phase08-acceptance-media.tar.gz private public'
+    Invoke-Docker exec $apiId sh -ec 'mkdir -p storage/app/private/phase08-restore; printf "phase08 isolated restore fixture\n" > storage/app/private/phase08-restore/fixture.txt; tar -C storage/app -czf /tmp/phase08-acceptance-media.tar.gz private'
     Invoke-Docker cp "${apiId}:/tmp/phase08-acceptance-media.tar.gz" (Join-Path $tempRoot 'media.tar.gz')
 
     Invoke-Docker run --detach --rm --name $encryptionName alpine:3.22 sleep infinity | Out-Null

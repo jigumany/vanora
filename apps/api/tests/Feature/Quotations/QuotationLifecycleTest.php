@@ -11,6 +11,7 @@ use App\Models\QuoteRequest;
 use App\Models\TransportService;
 use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
+use Database\Seeders\Phase04PermissionsSeeder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -56,6 +57,14 @@ it('issues an immutable itemized fixed revision and accepts it idempotently for 
     $draft->forceFill(['snapshot' => $draftSnapshot])->save();
     $revision = app(IssueQuotationRevision::class)->handle($quotation, $this->owner, 'fixed', $snapshot, $pricing, now()->addDays(7));
     expect($revision->status)->toBe('issued')->and($revision->lineItems)->toHaveCount(1);
+    $this->seed(Phase04PermissionsSeeder::class);
+    $url = '/api/v1/organisations/'.$this->organisation->public_id.'/quotations';
+    $this->actingAs($this->owner, 'web');
+    $this->getJson($url.'?from='.now()->subDay()->toDateString().'&search=VN-Q')
+        ->assertOk()->assertJsonPath('data.0.id', $quotation->public_id);
+    $this->getJson($url.'/'.$quotation->public_id.'/document')
+        ->assertOk()->assertHeader('Content-Type', 'application/pdf');
+    $this->getJson($url.'/'.$quotation->public_id.'/document?revision=999')->assertNotFound();
     expect(fn () => DB::transaction(fn () => $revision->forceFill(['total_minor' => 1])->save()))->toThrow(QueryException::class);
     $accept = app(AcceptQuotationRevision::class);
     $first = $accept->handle($quotation, 1, null, true);

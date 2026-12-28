@@ -17,42 +17,16 @@ use App\Models\VehicleType;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
-
-function concurrencyWorker(array $args, array $environment = [])
-{
-    return Process::path(base_path())->env(['DB_DATABASE' => 'vanora_test', 'DB_SEARCH_PATH' => 'public', 'APP_ENV' => 'testing', 'REDIS_PREFIX' => 'vanora_backend_test_', 'HORIZON_PREFIX' => 'vanora_backend_test_horizon:', ...$environment])
-        ->timeout(120)->start(['php', 'tests/Support/concurrency-worker.php', 'public', ...$args]);
-}
-
-function waitForChildren(array $processes): array
-{
-    $deadline = microtime(true) + 120;
-    while (microtime(true) < $deadline) {
-        $complete = true;
-        foreach ($processes as $process) {
-            if ($process->running()) {
-                $complete = false;
-                break;
-            }
-        }
-        if ($complete) {
-            break;
-        }
-        usleep(20_000);
-    }
-
-    return array_map(fn ($process) => $process->wait(), $processes);
-}
 
 it('serializes simultaneous last-owner suspension attempts across independent PostgreSQL processes', function (): void {
     $this->seed(AccessControlSeeder::class);
+    $suffix = Str::lower(Str::random(12));
     $ownerRole = AccessRole::query()->where('key', 'organisation.owner')->firstOrFail();
     $first = User::factory()->create();
     $second = User::factory()->create();
     $organisation = new Organisation;
-    $organisation->forceFill(['name' => 'Concurrency Owners', 'slug' => 'concurrency-owners', 'type' => 'transport_company', 'created_by' => $first->getKey()])->save();
+    $organisation->forceFill(['name' => 'Concurrency Owners '.$suffix, 'slug' => 'concurrency-owners-'.$suffix, 'type' => 'transport_company', 'created_by' => $first->getKey()])->save();
     $firstMembership = OrganisationMembership::query()->create(['organisation_id' => $organisation->getKey(), 'user_id' => $first->getKey(), 'role_id' => $ownerRole->getKey(), 'status' => 'active']);
     $secondMembership = OrganisationMembership::query()->create(['organisation_id' => $organisation->getKey(), 'user_id' => $second->getKey(), 'role_id' => $ownerRole->getKey(), 'status' => 'active']);
 
@@ -67,11 +41,12 @@ it('serializes simultaneous last-owner suspension attempts across independent Po
 
 it('accepts a single invitation once under concurrent independent PostgreSQL processes', function (): void {
     $this->seed(AccessControlSeeder::class);
+    $suffix = Str::lower(Str::random(12));
     $ownerRole = AccessRole::query()->where('key', 'organisation.owner')->firstOrFail();
     $owner = User::factory()->create();
-    $recipient = User::factory()->create(['email' => 'parallel-invitee@example.test']);
+    $recipient = User::factory()->create(['email' => 'parallel-invitee-'.$suffix.'@example.test']);
     $organisation = new Organisation;
-    $organisation->forceFill(['name' => 'Concurrency Invites', 'slug' => 'concurrency-invites', 'type' => 'transport_company', 'created_by' => $owner->getKey()])->save();
+    $organisation->forceFill(['name' => 'Concurrency Invites '.$suffix, 'slug' => 'concurrency-invites-'.$suffix, 'type' => 'transport_company', 'created_by' => $owner->getKey()])->save();
     OrganisationMembership::query()->create(['organisation_id' => $organisation->getKey(), 'user_id' => $owner->getKey(), 'role_id' => $ownerRole->getKey(), 'status' => 'active']);
     $invitation = app(InviteOrganisationMember::class)->create($organisation, $owner, ['email' => $recipient->email, 'role' => 'organisation.viewer'], null);
     $outbox = DB::table('outbox_events')->where('event_type', 'organisation.invitation.created.v1')->where('aggregate_id', $invitation->public_id)->firstOrFail();
@@ -105,9 +80,10 @@ it('claims an outbox event only once when independent relay processes run concur
 
 it('enforces one monthly organisation analysis budget across concurrent PostgreSQL processes', function (): void {
     $this->seed(AccessControlSeeder::class);
+    $suffix = Str::lower(Str::random(12));
     $owner = User::factory()->create(['email_verified_at' => now()]);
     $organisation = app(RegisterOrganisation::class)->handle($owner,
-        ['name' => 'Recognition Budget Concurrency', 'slug' => 'recognition-budget-'.Str::lower(Str::random(8)), 'type' => 'transport_company'], null);
+        ['name' => 'Recognition Budget Concurrency '.$suffix, 'slug' => 'recognition-budget-'.$suffix, 'type' => 'transport_company'], null);
     $service = TransportService::factory()->create();
     $quotes = [];
     foreach (['budget-one@example.test', 'budget-two@example.test'] as $email) {
@@ -134,12 +110,13 @@ it('enforces one monthly organisation analysis budget across concurrent PostgreS
 
 it('accepts the same issued quotation idempotently across independent PostgreSQL processes', function (): void {
     $this->seed(AccessControlSeeder::class);
+    $suffix = Str::lower(Str::random(12));
     $owner = User::factory()->create(['email_verified_at' => now()]);
-    $organisation = app(RegisterOrganisation::class)->handle($owner, ['name' => 'Concurrent Quotes', 'slug' => 'concurrent-quotes', 'type' => 'transport_company'], null);
+    $organisation = app(RegisterOrganisation::class)->handle($owner, ['name' => 'Concurrent Quotes '.$suffix, 'slug' => 'concurrent-quotes-'.$suffix, 'type' => 'transport_company'], null);
     $organisation->forceFill(['status' => 'active', 'verification_status' => 'approved'])->save();
     $service = TransportService::factory()->create();
     $request = QuoteRequest::query()->create(['provider_organisation_id' => $organisation->getKey(), 'contact_name' => 'Customer',
-        'contact_email' => 'concurrent-customer@example.test', 'channel' => 'direct', 'transport_service_id' => $service->getKey(),
+        'contact_email' => 'concurrent-customer-'.$suffix.'@example.test', 'channel' => 'direct', 'transport_service_id' => $service->getKey(),
         'journey' => [], 'collection_access' => [], 'delivery_access' => [], 'status' => 'submitted',
         'inventory_confirmed' => true, 'contact_verified_at' => now()]);
     $quotation = app(CreateQuotationDraft::class)->handle($request, $owner);

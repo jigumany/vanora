@@ -12,7 +12,7 @@ async function csrf(): Promise<string> {
   return decodeURIComponent(item.slice('XSRF-TOKEN='.length));
 }
 
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function api<T>(path: string, init: RequestInit = {}, options: { redirectOnUnauthorized?: boolean } = {}): Promise<T> {
   const method = (init.method ?? 'GET').toUpperCase();
   const headers = new Headers(init.headers);
   headers.set('Accept', 'application/json');
@@ -27,10 +27,11 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     const error = (await response.json().catch(() => ({ message: 'The request could not be completed.' }))) as ApiError;
     if (response.status === 403 && error.message === 'Complete multi-factor authentication for this session.') {
       window.location.assign('/mfa');
-    } else if (response.status === 401) {
+    } else if (response.status === 401 && options.redirectOnUnauthorized !== false) {
       window.location.assign('/login');
     }
-    throw Object.assign(new Error(error.message), { errors: error.errors });
+    const validationMessage = error.errors ? Object.values(error.errors).flat().find((message) => message.length > 0) : undefined;
+    throw Object.assign(new Error(validationMessage ?? error.message), { errors: error.errors });
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T);
 }

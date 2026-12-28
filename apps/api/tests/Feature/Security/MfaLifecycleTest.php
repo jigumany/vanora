@@ -8,6 +8,7 @@ use PragmaRX\Google2FA\Google2FA;
 
 beforeEach(function (): void {
     $this->disableTestMfaSessionSynthesis();
+    config()->set('mfa.enforcement_enabled', true);
 });
 
 function mfaPlatformUser(): User
@@ -46,6 +47,18 @@ it('requires verified MFA enrollment and a fresh session challenge before platfo
     $this->postJson('/api/v1/auth/mfa/challenge', ['code' => $otp])->assertUnprocessable();
 });
 
+it('allows the explicit local testing bypass without changing the default MFA checks', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $user = mfaPlatformUser();
+    $this->actingAs($user, 'web');
+
+    config()->set('mfa.enforcement_enabled', false);
+    $this->getJson('/api/v1/platform/organisations')->assertOk();
+
+    config()->set('mfa.enforcement_enabled', true);
+    $this->getJson('/api/v1/platform/organisations')->assertForbidden();
+});
+
 it('requires an organisation owner to enroll MFA before the new privileged role can be used', function (): void {
     $this->seed(AccessControlSeeder::class);
     $user = User::factory()->create(['email_verified_at' => now(), 'password' => 'mfa-test-password']);
@@ -81,6 +94,34 @@ it('consumes recovery codes once and invalidates them when recovery codes are ro
     $codes = $this->postJson('/api/v1/auth/mfa/recovery-codes', ['current_password' => 'mfa-test-password'])->assertOk()->json('recovery_codes');
     expect($codes)->toHaveCount(10)->and((int) $user->fresh()->two_factor_version)->toBe($previousVersion + 1);
     $this->getJson('/api/v1/platform/organisations')->assertOk();
+});
+
+it('accepts a valid authenticator code copied with surrounding whitespace', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $user = mfaPlatformUser();
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user->forceFill(['two_factor_secret' => $secret, 'two_factor_confirmed_at' => now()])->save();
+    $this->actingAs($user, 'web');
+    $code = app(Google2FA::class)->getCurrentOtp($secret);
+
+    $this->postJson('/api/v1/auth/mfa/challenge', ['code' => " \n{$code}\t"])->assertOk();
+
+    $this->postJson('/api/v1/auth/mfa/challenge', ['code' => $code])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['code' => 'This authenticator code has already been used. Wait for the next code and try again.']);
+});
+
+it('accepts a neighbouring TOTP time window while still rejecting replay', function (): void {
+    $this->seed(AccessControlSeeder::class);
+    $user = mfaPlatformUser();
+    $secret = app(Google2FA::class)->generateSecretKey();
+    $user->forceFill(['two_factor_secret' => $secret, 'two_factor_confirmed_at' => now()])->save();
+    $this->actingAs($user, 'web');
+
+    // Authenticator apps can be one 30-second step ahead or behind the server clock.
+    $code = app(Google2FA::class)->oathTotp($secret, app(Google2FA::class)->getTimestamp() - 1);
+    $this->postJson('/api/v1/auth/mfa/challenge', ['code' => $code])->assertOk();
+    $this->postJson('/api/v1/auth/mfa/challenge', ['code' => $code])->assertUnprocessable();
 });
 
 it('does not allow MFA disablement while the user is privileged', function (): void {

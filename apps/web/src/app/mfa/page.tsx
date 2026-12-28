@@ -1,34 +1,40 @@
 'use client';
 
 import Link from 'next/link';
+import Image from 'next/image';
 import { FormEvent, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { api } from '@/lib/browser-api';
 
 type Status = { required: boolean; platform_admin: boolean; enrolled: boolean; verified_for_session: boolean; email_verified: boolean };
 type Setup = { secret: string; qr_code: string; message: string };
 
 export default function MfaPage() {
+  const router = useRouter();
   const [status, setStatus] = useState<Status | null>(null);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [showRecoveryForm, setShowRecoveryForm] = useState(false);
   const [showDisableForm, setShowDisableForm] = useState(false);
   const [message, setMessage] = useState('Loading security status…');
+  const [messageError, setMessageError] = useState(false);
+  function showError(value: string) { setMessageError(true); setMessage(value); }
+  function showStatus(value: string) { setMessageError(false); setMessage(value); }
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     api<Status>('/auth/mfa/status').then((result) => {
       setStatus(result);
       setMessage(result.verified_for_session ? 'This session has completed MFA.' : result.enrolled ? 'Verify your authenticator to continue.' : 'Protect this privileged account with an authenticator app.');
-    }).catch((error: Error) => setMessage(error.message));
+    }).catch((error: Error) => showError(error.message));
   }, []);
 
   async function beginSetup() {
     setBusy(true);
     try {
       setSetup(await api<Setup>('/auth/mfa/setup', { method: 'POST', body: '{}' }));
-      setMessage('Scan the QR code or enter the setup key in your authenticator app.');
-    } catch (error) { setMessage((error as Error).message); }
+      showStatus('Scan the QR code or enter the setup key in your authenticator app.');
+    } catch (error) { showError((error as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -45,8 +51,8 @@ export default function MfaPage() {
       }
       const next = await api<Status>('/auth/mfa/status');
       setStatus(next);
-      setMessage(next.verified_for_session ? 'MFA verified for this session.' : 'MFA setup is complete.');
-    } catch (error) { setMessage((error as Error).message); }
+      showStatus(next.verified_for_session ? 'MFA verified for this session.' : 'MFA setup is complete.');
+    } catch (error) { showError((error as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -58,8 +64,8 @@ export default function MfaPage() {
       const result = await api<{ recovery_codes: string[] }>('/auth/mfa/recovery-codes', { method: 'POST', body: JSON.stringify({ current_password: data.current_password }) });
       setRecoveryCodes(result.recovery_codes);
       setShowRecoveryForm(false);
-      setMessage('New recovery codes generated. Previous recovery codes are no longer valid.');
-    } catch (error) { setMessage((error as Error).message); }
+      showStatus('New recovery codes generated. Previous recovery codes are no longer valid.');
+    } catch (error) { showError((error as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -69,8 +75,8 @@ export default function MfaPage() {
     const data = Object.fromEntries(new FormData(event.currentTarget).entries());
     try {
       await api('/auth/mfa', { method: 'DELETE', body: JSON.stringify({ current_password: data.current_password, code: data.code }) });
-      window.location.assign('/login');
-    } catch (error) { setMessage((error as Error).message); }
+      router.push('/login');
+    } catch (error) { showError((error as Error).message); }
     finally { setBusy(false); }
   }
 
@@ -78,9 +84,9 @@ export default function MfaPage() {
     <section className="w-full rounded-2xl border border-slate-200 bg-white p-7 shadow-sm sm:p-9">
       <Link href="/" className="text-sm font-semibold text-blue-700">Vanora</Link>
       <h1 className="mt-5 text-3xl font-bold">Multi-factor authentication</h1>
-      <p role="status" className="mt-3 text-sm text-slate-700">{message}</p>
+      <p role={messageError ? 'alert' : 'status'} className={messageError ? 'mt-3 rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900' : 'mt-3 text-sm text-slate-700'}>{message}</p>
       {setup && <div className="mt-6 rounded-xl border border-slate-200 p-4">
-        <img src={setup.qr_code} alt="Authenticator enrollment QR code" className="mx-auto h-60 w-60" />
+        <Image src={setup.qr_code} alt="Authenticator enrollment QR code" width={240} height={240} unoptimized className="mx-auto h-60 w-60" />
         <p className="mt-3 text-sm">Manual setup key</p><code className="block select-all break-all rounded bg-slate-100 p-3">{setup.secret}</code>
       </div>}
       {recoveryCodes.length > 0 && <section className="mt-5 rounded-xl border border-amber-300 bg-amber-50 p-4" aria-live="polite">
@@ -91,6 +97,7 @@ export default function MfaPage() {
       {(setup || status?.enrolled) && !status?.verified_for_session && <form className="mt-6 space-y-4" onSubmit={submit}>
         {!status?.enrolled && <Field name="current_password" label="Current password" type="password" />}
         <Field name="code" label={status?.enrolled ? 'Authenticator or recovery code' : 'Six-digit authenticator code'} autoComplete="one-time-code" />
+        {status?.enrolled && <p className="text-xs leading-5 text-slate-600">Authenticator codes change every 30 seconds. If a code is rejected, wait for the next one and check that your device date and time are set automatically. A recovery code can be used once.</p>}
         <button disabled={busy} className="w-full rounded-lg bg-blue-700 px-4 py-3 font-semibold text-white disabled:opacity-60">{busy ? 'Verifying…' : status?.enrolled ? 'Verify and continue' : 'Enable MFA'}</button>
       </form>}
       {status?.enrolled && status.verified_for_session && <section className="mt-6 space-y-4 rounded-xl border border-slate-200 p-4">

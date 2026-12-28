@@ -1,5 +1,6 @@
 name: Frontend quality
 on:
+  workflow_call: {}
   push:
     paths: ['apps/web/**', 'infrastructure/docker/web/**', '.github/workflows/frontend.yml']
   pull_request:

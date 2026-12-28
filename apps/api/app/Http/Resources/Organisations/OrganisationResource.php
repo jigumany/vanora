@@ -15,6 +15,11 @@ class OrganisationResource extends JsonResource
     {
         /** @var TenantContext|null $context */
         $context = $request->attributes->get(TenantContext::class);
+        $membership = $context?->membership;
+        if ($membership === null && $this->relationLoaded('memberships')) {
+            $membership = $this->memberships->firstWhere('user_id', $request->user()?->getKey());
+        }
+        $permissions = $membership?->role?->permissions?->pluck('key')->values() ?? [];
 
         return [
             'id' => $this->public_id,
@@ -30,7 +35,7 @@ class OrganisationResource extends JsonResource
             'status' => $this->status,
             'verification_status' => $this->verification_status,
             'created_at' => $this->created_at,
-            'my_permissions' => $context?->membership->role()->first()?->permissions()->pluck('key')->values() ?? [],
+            'my_permissions' => $permissions,
         ];
     }
 }

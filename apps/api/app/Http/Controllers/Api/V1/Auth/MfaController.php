@@ -67,7 +67,7 @@ final class MfaController extends Controller
             if ($user->two_factor_secret === null || $user->two_factor_confirmed_at !== null) {
                 throw ValidationException::withMessages(['code' => 'Start a new MFA enrollment before confirming.']);
             }
-            $timestamp = $totp->verifyKeyNewer($user->two_factor_secret, $data['code'], (int) ($user->two_factor_last_timestamp ?? 0));
+            $timestamp = $totp->verifyKeyNewer($user->two_factor_secret, $data['code'], (int) ($user->two_factor_last_timestamp ?? 0), (int) config('mfa.totp_window', 1));
             if ($timestamp === false) {
                 throw ValidationException::withMessages(['code' => 'The authenticator code is invalid or has already been used.']);
             }
@@ -93,9 +93,10 @@ final class MfaController extends Controller
     public function challenge(Request $request, Google2FA $totp): JsonResponse
     {
         $this->requireBrowserSession($request);
-        $data = $request->validate(['code' => ['required', 'string', 'min:6', 'max:32']]);
+        $data = $request->validate(['code' => ['required', 'string', 'min:6', 'max:40']]);
+        $code = preg_replace('/\s+/', '', strtoupper($data['code'])) ?? '';
         $userId = $request->user()->getKey();
-        DB::transaction(function () use ($totp, $data, $userId): void {
+        DB::transaction(function () use ($totp, $code, $userId): void {
             $user = User::query()->lockForUpdate()->findOrFail($userId);
             if ($user->two_factor_confirmed_at === null || $user->two_factor_secret === null) {
                 throw ValidationException::withMessages(['code' => 'Complete MFA enrollment before continuing.']);
@@ -104,18 +105,23 @@ final class MfaController extends Controller
             $recoveryCodes = $user->two_factor_recovery_codes ?? [];
             $matchedRecovery = null;
             foreach ($recoveryCodes as $index => $recoveryCode) {
-                if (is_string($recoveryCode) && hash_equals($recoveryCode, strtoupper(trim($data['code'])))) {
+                if (is_string($recoveryCode) && hash_equals($recoveryCode, $code)) {
                     $matchedRecovery = $index;
                     break;
                 }
             }
 
             $timestamp = false;
-            if ($matchedRecovery === null && preg_match('/^\d{6}$/', $data['code']) === 1) {
-                $timestamp = $totp->verifyKeyNewer($user->two_factor_secret, $data['code'], (int) ($user->two_factor_last_timestamp ?? 0));
+            if ($matchedRecovery === null && preg_match('/^\d{6}$/', $code) === 1) {
+                $timestamp = $totp->verifyKeyNewer($user->two_factor_secret, $code, (int) ($user->two_factor_last_timestamp ?? 0), (int) config('mfa.totp_window', 1));
             }
             if ($matchedRecovery === null && $timestamp === false) {
-                throw ValidationException::withMessages(['code' => 'The authenticator or recovery code is invalid or has already been used.']);
+                $alreadyUsed = preg_match('/^\d{6}$/', $code) === 1
+                    && $totp->verifyKey($user->two_factor_secret, $code, (int) config('mfa.totp_window', 1)) !== false;
+                $message = $alreadyUsed
+                    ? 'This authenticator code has already been used. Wait for the next code and try again.'
+                    : 'This code is invalid. Check your authenticator account and device date and time.';
+                throw ValidationException::withMessages(['code' => $message]);
             }
 
             if ($matchedRecovery !== null) {
@@ -159,7 +165,7 @@ final class MfaController extends Controller
         abort_unless($this->sessionIsVerified($request, $user), 403, 'Verify MFA in this session first.');
         abort_if($requires->check($user), 403, 'MFA cannot be disabled while this account has privileged access. Remove privileged roles first.');
 
-        $verified = app(Google2FA::class)->verifyKeyNewer($user->two_factor_secret, $data['code'], (int) ($user->two_factor_last_timestamp ?? 0));
+        $verified = app(Google2FA::class)->verifyKeyNewer($user->two_factor_secret, $data['code'], (int) ($user->two_factor_last_timestamp ?? 0), (int) config('mfa.totp_window', 1));
         abort_if($verified === false, 422, 'A fresh authenticator code is required.');
         $user->forceFill([
             'two_factor_secret' => null, 'two_factor_recovery_codes' => null,

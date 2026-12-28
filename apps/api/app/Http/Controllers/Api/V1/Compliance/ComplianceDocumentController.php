@@ -173,7 +173,7 @@ class ComplianceDocumentController extends Controller
         return response()->json($this->documentQuery($context)->orderByDesc('documents.id')->paginate(20, [
             'documents.public_id as id', 'document_types.public_id as document_type_id', 'document_types.name as document_type_name',
             'documents.subject_type', DB::raw("CASE documents.subject_type WHEN 'organisation' THEN subject_organisations.public_id WHEN 'vehicle' THEN subject_vehicles.public_id ELSE subject_workforce.public_id END AS subject_id"),
-            'documents.status', 'documents.issued_on', 'documents.expires_on', 'documents.original_filename', 'documents.reviewed_at',
+            'documents.status', 'documents.scanner_status', 'documents.issued_on', 'documents.expires_on', 'documents.original_filename', 'documents.reviewed_at',
         ]));
     }
 
@@ -185,7 +185,7 @@ class ComplianceDocumentController extends Controller
         return response()->json(['data' => $this->documentQuery($context)->where('documents.public_id', $document)->first([
             'documents.public_id as id', 'document_types.public_id as document_type_id', 'document_types.name as document_type_name',
             'documents.subject_type', DB::raw("CASE documents.subject_type WHEN 'organisation' THEN subject_organisations.public_id WHEN 'vehicle' THEN subject_vehicles.public_id ELSE subject_workforce.public_id END AS subject_id"),
-            'documents.status', 'documents.issued_on', 'documents.expires_on', 'documents.original_filename', 'documents.mime_type', 'documents.size_bytes', 'documents.reviewed_at', 'documents.review_reason',
+            'documents.status', 'documents.scanner_status', 'documents.issued_on', 'documents.expires_on', 'documents.original_filename', 'documents.mime_type', 'documents.size_bytes', 'documents.reviewed_at', 'documents.review_reason',
         ]) ?? abort(404)]);
     }
 

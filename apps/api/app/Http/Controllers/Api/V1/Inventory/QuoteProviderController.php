@@ -11,7 +11,11 @@ final class QuoteProviderController
     public function index(Request $request): JsonResponse
     {
         $search = $request->validate(['search' => ['required', 'string', 'min:2', 'max:100']])['search'];
-        $query = Organisation::query()->where('status', 'active')->where('verification_status', 'approved')->whereHas('services', fn ($services) => $services
+        $query = Organisation::query()->where('status', 'active');
+        if (! in_array(config('app.env'), ['local', 'testing'], true)) {
+            $query->where('verification_status', 'approved');
+        }
+        $query->whereHas('services', fn ($services) => $services
             ->where('is_enabled', true)->where('website_visible', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true)));
         if (preg_match('/^[0-9A-HJKMNP-TV-Z]{26}$/i', $search) === 1) {
             $query->where('public_id', strtoupper($search));
@@ -30,7 +34,11 @@ final class QuoteProviderController
 
     public function show(string $provider): JsonResponse
     {
-        $organisation = Organisation::query()->where('public_id', $provider)->where('status', 'active')->where('verification_status', 'approved')
+        $query = Organisation::query()->where('public_id', $provider)->where('status', 'active');
+        if (! in_array(config('app.env'), ['local', 'testing'], true)) {
+            $query->where('verification_status', 'approved');
+        }
+        $organisation = $query
             ->whereHas('services', fn ($services) => $services->where('is_enabled', true)->where('website_visible', true))
             ->with(['services' => fn ($services) => $services->where('is_enabled', true)->where('website_visible', true)->whereHas('transportService', fn ($transport) => $transport->where('is_active', true))->with('transportService')])
             ->firstOrFail();

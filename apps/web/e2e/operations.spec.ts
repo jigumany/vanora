@@ -13,9 +13,9 @@ test('organisation owner completes the Phase 03 operations workflow', async ({ b
     await test.step('authenticate and create a transport organisation', async () => {
       await register(page, email, 'Operations');
       await createOrganisation(page, `Operations ${run}`, `operations-${run}`);
-      await expect(page.getByRole('heading', { name: 'Transport operations' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
     });
-    const organisationId = await page.getByLabel('Selected organisation').inputValue();
+    const organisationId = await page.getByLabel('Active organisation').inputValue();
     const services = await browserApi(page, '/catalogues/services');
     const service = services.body.data.find((item: { code: string }) => item.code === 'man-with-a-van');
     let serviceId = '';
@@ -23,6 +23,7 @@ test('organisation owner completes the Phase 03 operations workflow', async ({ b
     let vehicleId = '';
     let driverId = '';
     let coverageId = '';
+  let complianceDocumentId = '';
     await test.step('enable an organisation transport service', async () => {
       const result = await browserApi(page, `/organisations/${organisationId}/services`, 'POST', { service_id: service.id, minimum_crew_size: 1 });
       expect(result.status).toBe(201);
@@ -90,30 +91,55 @@ test('organisation owner completes the Phase 03 operations workflow', async ({ b
       const types = await browserApi(page, `/organisations/${organisationId}/compliance-document-types`);
       const insurance = types.body.data.find((item: { code: string }) => item.code === 'operator-insurance');
       expect((await browserApi(page, `/organisations/${organisationId}/compliance-requirements`, 'PUT', { requirements: [{ document_type_id: insurance.id, subject_type: 'organisation', is_required: true }] })).status).toBe(200);
-      await page.goto('/app');
+      await page.goto('/app/drivers');
+      await page.getByRole('row').filter({ hasText: email }).getByRole('button', { name: 'Open', exact: true }).click();
+      await page.getByRole('button', { name: 'Media & compliance', exact: true }).click();
       await page.locator('select[name="document_type_id"]').selectOption(insurance.id);
       await page.locator('select[name="subject"]').selectOption(`organisation:${organisationId}`);
       await page.locator('input[name="expires_on"]').fill('2030-01-01');
       await page.locator('input[name="file"]').setInputFiles({ name: 'operator-policy.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 fictional test document') });
       await page.getByRole('button', { name: 'Upload document' }).click({ noWaitAfter: true });
       await expect(page.getByRole('status').filter({ hasText: 'Document uploaded' })).toBeVisible();
+      await expect.poll(async () => {
+        const documents = await browserApi(page, `/organisations/${organisationId}/compliance-documents`);
+        const document = documents.body.data.find((row: { original_filename: string }) => row.original_filename === 'operator-policy.pdf');
+        complianceDocumentId = document?.id ?? '';
+        return document?.scanner_status;
+      }, { timeout: 120_000 }).toBe('clean');
+      await page.getByRole('button', { name: 'Refresh documents', exact: true }).click();
+      await expect(page.getByRole('button', { name: 'Verify', exact: true })).toBeEnabled();
       await page.getByRole('button', { name: 'Verify', exact: true }).click();
-      await expect(page.getByText(/operator-policy\.pdf · verified/)).toBeVisible();
     });
     await test.step('approve the organisation with a restricted platform session', async () => {
+      await page.goto('/app/settings');
+      await page.getByRole('button', { name: 'Verification & ownership', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Verification', exact: true })).toBeVisible();
       await page.getByRole('button', { name: 'Submit for review' }).click();
       await login(admin, 'platform-browser@example.test', password);
-      await admin.goto('/app');
-      await admin.getByRole('link', { name: 'Platform administration' }).click();
-      await expect(admin.getByRole('heading', { name: 'Organisation review' })).toBeVisible();
-      await admin.getByLabel('Organisation', { exact: true }).selectOption(organisationId);
+      expect(complianceDocumentId).not.toBe('');
+      const documentReview = await browserApi(admin, `/platform/compliance-documents/${complianceDocumentId}/review`, 'POST', { decision: 'verified' });
+      expect(documentReview.status).toBe(200);
+      await admin.goto('/platform');
+      await admin.getByRole('link', { name: 'Verification', exact: true }).click();
+      await expect(admin.getByRole('heading', { name: 'Organisation verification' })).toBeVisible();
+      const organisationSearch = admin.getByPlaceholder('Search by name or slug');
+      const organisationSearchForm = admin.locator('form').filter({ has: organisationSearch });
+      await organisationSearch.fill(`Operations ${run}`);
+      await organisationSearchForm.getByRole('button', { name: 'Search', exact: true }).click();
+      const organisationSelect = admin.getByLabel('Organisation', { exact: true });
+      await expect(organisationSelect.locator('option').filter({ hasText: `Operations ${run}` })).toHaveCount(1);
+      await organisationSelect.selectOption(organisationId);
       await admin.getByRole('button', { name: 'Start review', exact: true }).click();
       await admin.getByRole('button', { name: 'Approve', exact: true }).click();
       await expect(admin.getByLabel('Organisation', { exact: true })).toContainText('approved');
     });
     await test.step('check operational eligibility with real resources and PostGIS coverage', async () => {
-      await page.goto('/app');
+      await page.goto('/app/services');
+      await page.getByRole('button', { name: 'Service requirements', exact: true }).click();
       const eligibilityForm = page.locator('form').filter({ has: page.getByRole('button', { name: 'Check eligibility' }) });
+      await expect(eligibilityForm.locator(`select[name="service_id"] option[value="${serviceId}"]`)).toHaveCount(1);
+      await expect(eligibilityForm.locator(`select[name="vehicle_id"] option[value="${vehicleId}"]`)).toHaveCount(1);
+      await expect(eligibilityForm.locator(`select[name="driver_id"] option[value="${driverId}"]`)).toHaveCount(1);
       await eligibilityForm.locator('select[name="service_id"]').selectOption(serviceId);
       await eligibilityForm.locator('select[name="vehicle_id"]').selectOption(vehicleId);
       await eligibilityForm.locator('select[name="driver_id"]').selectOption(driverId);
@@ -151,17 +177,28 @@ test('organisation owner completes the Phase 03 operations workflow', async ({ b
       await restricted.goto(invitationLink);
       await expect(restricted.getByRole('status')).toContainText('Invitation accepted');
       await restricted.goto('/app');
-      await restricted.getByLabel('Selected organisation').selectOption(organisationId);
-      await expect(restricted.getByRole('heading', { name: 'Transport operations' })).toBeVisible();
+      await restricted.getByLabel('Active organisation').selectOption(organisationId);
+      await expect(restricted.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible();
+      await restricted.goto('/app/vehicles');
+      await expect(restricted.getByRole('heading', { name: 'Vehicles', exact: true })).toBeVisible();
       await expect(restricted.getByRole('button', { name: 'Register vehicle', exact: true })).toHaveCount(0);
+      await restricted.goto('/app/services');
+      await expect(restricted.getByRole('heading', { name: 'Services & areas', exact: true })).toBeVisible();
       await expect(restricted.getByRole('button', { name: 'Check eligibility', exact: true })).toHaveCount(0);
     });
     await test.step('switch organisations and verify tenant isolation', async () => {
       await page.bringToFront();
       const second = await createOrganisation(page, `Isolation ${run}`, `isolation-${run}`);
       expect((await browserApi(page, `/organisations/${second}/vehicles/${vehicleId}`)).status).toBe(404);
-      await page.getByLabel('Selected organisation').selectOption(organisationId);
-      await expect(page.getByRole('listitem').filter({ hasText: new RegExp(`OP${run.toString().slice(-6)}`) })).toBeVisible();
+      await page.getByLabel('Active organisation').selectOption(organisationId);
+      await expect(page.getByLabel('Active organisation')).toHaveValue(organisationId);
+      const vehicleListResponse = page.waitForResponse(response => response.url().includes(`/organisations/${organisationId}/vehicles`) && response.request().method() === 'GET');
+      await page.goto('/app/vehicles');
+      const vehicleList = await vehicleListResponse;
+      expect(vehicleList.status()).toBe(200);
+      expect(JSON.stringify(await vehicleList.json())).toContain(`OP${run.toString().slice(-6)}`);
+      await expect(page.getByRole('heading', { name: 'Vehicles', exact: true })).toBeVisible();
+      await expect(page.getByRole('row').filter({ hasText: `OP${run.toString().slice(-6)}` })).toBeVisible();
     });
   } finally {
     await restricted.close();

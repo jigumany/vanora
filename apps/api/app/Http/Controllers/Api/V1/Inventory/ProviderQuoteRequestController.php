@@ -19,12 +19,23 @@ final class ProviderQuoteRequestController
         Gate::authorize('viewAny', [QuoteRequest::class, $context]);
         $query = QuoteRequest::query()->where('provider_organisation_id', $context->organisation->getKey())
             ->with(['items', 'transportService'])->orderByDesc('id');
+        $dates = $request->validate(['from' => 'sometimes|date_format:Y-m-d', 'to' => 'sometimes|date_format:Y-m-d']);
+        foreach (['from' => '>=', 'to' => '<='] as $key => $operator) {
+            if (isset($dates[$key])) {
+                $query->whereDate('created_at', $operator, $dates[$key]);
+            }
+        }
+        if ($request->boolean('review')) {
+            $query->whereIn('status', ['submitted', 'under_review']);
+        }
         if (isset($filters['status'])) {
             $query->where('status', $filters['status']);
         }
         if (isset($filters['search'])) {
             $term = '%'.str_replace(['%', '_'], ['\\%', '\\_'], $filters['search']).'%';
-            $query->where(fn ($builder) => $builder->where('contact_name', 'ilike', $term)->orWhere('contact_email', 'ilike', $term));
+            $query->where(fn ($builder) => $builder->where('contact_name', 'ilike', $term)->orWhere('contact_email', 'ilike', $term)
+                ->orWhere('journey->collection->postcode', 'ilike', $term)
+                ->orWhere('journey->delivery->postcode', 'ilike', $term));
         }
 
         return QuoteRequestResource::collection($query->paginate($filters['per_page'] ?? 30));

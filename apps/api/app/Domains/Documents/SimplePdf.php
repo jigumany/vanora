@@ -5,7 +5,7 @@ namespace App\Domains\Documents;
 final class SimplePdf
 {
     /** @param list<string> $lines */
-    public function render(string $title, array $lines, string $accentColour = '#1800FF'): string
+    public function render(string $title, array $lines, string $accentColour = '#1800FF', ?string $logoPath = null): string
     {
         if (preg_match('/^#[0-9A-Fa-f]{6}$/D', $accentColour) !== 1) {
             $accentColour = '#1800FF';
@@ -19,18 +19,27 @@ final class SimplePdf
         if ($chunks === []) {
             $chunks = [[]];
         }
+        $logo = $logoPath !== null ? $this->jpegImage($logoPath, $red, $green, $blue) : null;
+        $logoObjectId = $logo === null ? null : 4;
+        $pageStartId = $logo === null ? 4 : 5;
         $objects = [1 => '<< /Type /Catalog /Pages 2 0 R >>', 3 => '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>'];
+        if ($logo !== null) {
+            $objects[$logoObjectId] = '<< /Type /XObject /Subtype /Image /Width '.$logo['width'].' /Height '.$logo['height'].' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length '.strlen($logo['data']).">>\nstream\n".$logo['data']."\nendstream";
+        }
         $pageReferences = [];
         foreach ($chunks as $index => $chunk) {
-            $pageId = 4 + $index * 2;
+            $pageId = $pageStartId + $index * 2;
             $contentId = $pageId + 1;
             $pageReferences[] = $pageId.' 0 R';
-            $content = "q\n$accent rg\n0 742 612 50 re f\nQ\n1 1 1 rg\nBT\n/F1 17 Tf\n50 760 Td\n(".$this->escape($title).") Tj\n0 -30 Td\n0 0 0 rg\n/F1 9 Tf\n";
+            $logoCommand = $logo === null ? '' : "q\n126 0 0 46 50 744 cm\n/Im1 Do\nQ\n";
+            $titleX = $logo === null ? 50 : 195;
+            $xObjects = $logo === null ? '' : ' /XObject << /Im1 '.$logoObjectId.' 0 R >>';
+            $content = "q\n$accent rg\n0 742 612 50 re f\nQ\n".$logoCommand."1 1 1 rg\nBT\n/F1 17 Tf\n$titleX 760 Td\n(".$this->escape($title).") Tj\n0 -30 Td\n0 0 0 rg\n/F1 9 Tf\n";
             foreach ($chunk as $line) {
                 $content .= '('.$this->escape($line).") Tj\n0 -14 Td\n";
             }
             $content .= "ET\nBT\n/F1 8 Tf\n50 28 Td\n(Vanora customer document  |  Page ".($index + 1).") Tj\nET";
-            $objects[$pageId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents '.$contentId.' 0 R >>';
+            $objects[$pageId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >>'.$xObjects.' >> /Contents '.$contentId.' 0 R >>';
             $objects[$contentId] = '<< /Length '.strlen($content).">>\nstream\n".$content."\nendstream";
         }
         $objects[2] = '<< /Type /Pages /Kids ['.implode(' ', $pageReferences).'] /Count '.count($pageReferences).' >>';
@@ -50,6 +59,34 @@ final class SimplePdf
         $pdf .= "trailer\n<< /Size $size /Root 1 0 R >>\nstartxref\n$xref\n%%EOF";
 
         return $pdf;
+    }
+
+    /** @return array{data: string, width: int, height: int}|null */
+    private function jpegImage(string $path, float $red, float $green, float $blue): ?array
+    {
+        if (! is_file($path) || ! function_exists('imagecreatefrompng') || ! function_exists('imagejpeg')) {
+            return null;
+        }
+
+        $source = @imagecreatefrompng($path);
+        if ($source === false) {
+            return null;
+        }
+
+        $width = imagesx($source);
+        $height = imagesy($source);
+        $canvas = imagecreatetruecolor($width, $height);
+        imagealphablending($canvas, true);
+        $background = imagecolorallocate($canvas, (int) round($red * 255), (int) round($green * 255), (int) round($blue * 255));
+        imagefill($canvas, 0, 0, $background);
+        imagecopy($canvas, $source, 0, 0, 0, 0, $width, $height);
+        ob_start();
+        $encoded = imagejpeg($canvas, null, 90);
+        $data = ob_get_clean();
+        imagedestroy($source);
+        imagedestroy($canvas);
+
+        return $encoded && is_string($data) ? ['data' => $data, 'width' => $width, 'height' => $height] : null;
     }
 
     private function escape(string $value): string

@@ -24,6 +24,7 @@ class QuotationResource extends JsonResource
                 'contact_phone' => $this->quoteRequest->contact_phone,
                 'channel' => $this->quoteRequest->channel,
                 'journey' => $this->quoteRequest->journey,
+                'analysis_status' => $this->quoteRequest->getAttribute('analysis_status'),
                 'collection_access' => $this->quoteRequest->collection_access,
                 'delivery_access' => $this->quoteRequest->delivery_access,
                 'inventory_confirmed' => $this->quoteRequest->inventory_confirmed,

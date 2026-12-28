@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './fixtures';
 import { browserApi, createOrganisation, login, mailLink, password, register } from './helpers';
 
-test('organisation lifecycle, invitation, tenant isolation, ownership, platform review and password recovery', async ({ browser, page }) => {
+test('organisation lifecycle, invitation, tenant isolation, ownership, review submission and password recovery', async ({ browser, page }) => {
   test.setTimeout(900_000);
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
   const run = Date.now();
@@ -10,8 +10,6 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
   const memberEmail = `member-${run}@example.test`;
   const memberContext = await browser.newContext();
   const member = await memberContext.newPage();
-  const adminContext = await browser.newContext();
-  const admin = await adminContext.newPage();
   let organisationA = '';
   let organisationB = '';
   try {
@@ -21,10 +19,12 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
     await test.step('create organisations and switch the selected tenant', async () => {
       organisationA = await createOrganisation(page, `Transport A ${run}`, `transport-a-${run}`);
       await createOrganisation(page, `Transport Extra ${run}`, `transport-extra-${run}`);
-      await page.getByLabel('Selected organisation').selectOption(organisationA);
-      await expect(page.locator('form').filter({ hasText: 'Organisation profile' }).getByLabel('Name', { exact: true })).toHaveValue(`Transport A ${run}`);
+      await page.getByLabel('Active organisation').selectOption(organisationA);
+      await expect(page.getByLabel('Active organisation')).toHaveValue(organisationA);
     });
     await test.step('deliver an invitation and preserve its fragment through recipient registration and login', async () => {
+      await page.goto('/app/settings');
+      await page.getByRole('button', { name: 'Users & roles', exact: true }).click();
       await page.locator('input[name="email"]').fill(memberEmail);
       await page.getByRole('button', { name: 'Invite member' }).click();
       await expect(page.getByRole('status').filter({ hasText: 'Changes saved.' })).toBeVisible();
@@ -32,6 +32,7 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
       await member.bringToFront();
       await member.goto(invitationLink);
       await member.getByRole('link', { name: 'Create an account', exact: true }).click();
+      await expect(member).toHaveURL(/\/register#invitation_id=/);
       await member.getByLabel('First name').fill('Member');
       await member.getByLabel('Last name').fill('Browser');
       await member.getByLabel('Email', { exact: true }).fill(memberEmail);
@@ -49,8 +50,11 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
       await expect(member.getByRole('heading', { name: 'Create an organisation' })).toBeVisible();
       await member.goto(invitationLink);
       await expect(member.getByRole('status')).toContainText('Invitation accepted');
-      await member.goto('/app');
-      await member.getByLabel('Selected organisation').selectOption(organisationA);
+      await login(member, memberEmail);
+      await expect(member.getByLabel('Active organisation').getByRole('option', { name: new RegExp(`Transport A ${run}`) })).toHaveCount(1);
+      await member.getByLabel('Active organisation').selectOption(organisationA);
+      await member.goto('/app/settings');
+      await member.getByRole('button', { name: 'Users & roles', exact: true }).click();
       await expect(member.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
       await expect(member.getByRole('button', { name: 'Save profile' })).toHaveCount(0);
       organisationB = await createOrganisation(member, `Transport B ${run}`, `transport-b-${run}`);
@@ -67,7 +71,9 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
     await test.step('change membership role and enforce suspension and reactivation', async () => {
       await page.bringToFront();
       await page.reload();
-      await page.getByLabel('Selected organisation').selectOption(organisationA);
+      await page.getByLabel('Active organisation').selectOption(organisationA);
+      await page.goto('/app/settings');
+      await page.getByRole('button', { name: 'Users & roles', exact: true }).click();
       await page.getByLabel(`Role for ${memberEmail}`).selectOption('organisation.dispatcher');
       await expect(page.getByRole('status').filter({ hasText: 'Action completed.' })).toBeVisible();
       let row = page.getByRole('listitem').filter({ has: page.getByLabel(`Role for ${memberEmail}`) });
@@ -83,21 +89,33 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
       await login(member, memberEmail);
     });
     await test.step('transfer ownership and enforce fresh permissions in both sessions', async () => {
+      await page.getByRole('button', { name: 'Verification & ownership', exact: true }).click();
       await page.getByLabel('Transfer ownership to').selectOption({ label: `${memberEmail} (organisation.administrator)` });
       await page.getByRole('button', { name: 'Transfer ownership', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Transfer ownership', exact: true })).toHaveCount(0);
       await member.bringToFront();
       await login(member, memberEmail);
-      await member.getByLabel('Selected organisation').selectOption(organisationA);
-      await member.getByLabel('Transfer ownership to').selectOption({ label: `${ownerEmail} (organisation.administrator)` });
+      await member.getByLabel('Active organisation').selectOption(organisationA);
+      await expect(member.getByLabel('Active organisation')).toHaveValue(organisationA);
+      await member.goto('/app/settings');
+      await member.getByRole('button', { name: 'Verification & ownership', exact: true }).click();
+      const membershipsAfterTransfer = await browserApi(member, `/organisations/${organisationA}/members`);
+      const formerOwner = membershipsAfterTransfer.body.data.find((membership: { user: { email: string } }) => membership.user.email === ownerEmail);
+      expect(formerOwner?.role).toBe('organisation.administrator');
+      expect(formerOwner?.status).toBe('active');
+      await expect(member.getByLabel('Transfer ownership to').locator(`option[value="${formerOwner.id}"]`)).toHaveCount(1);
+      await member.getByLabel('Transfer ownership to').selectOption(formerOwner.id);
       await member.getByRole('button', { name: 'Transfer ownership', exact: true }).click();
       await expect(member.getByRole('button', { name: 'Transfer ownership', exact: true })).toHaveCount(0);
       await page.bringToFront();
       await login(page, ownerEmail);
-      await page.getByLabel('Selected organisation').selectOption(organisationA);
+      await page.getByLabel('Active organisation').selectOption(organisationA);
+      await page.goto('/app/settings');
+      await page.getByRole('button', { name: 'Verification & ownership', exact: true }).click();
       await expect(page.getByRole('button', { name: 'Transfer ownership', exact: true })).toBeVisible();
     });
     await test.step('revoke membership and reject stale-session access', async () => {
+      await page.getByRole('button', { name: 'Users & roles', exact: true }).click();
       const row = page.getByRole('listitem').filter({ has: page.getByLabel(`Role for ${memberEmail}`) });
       await row.getByRole('button', { name: 'Revoke', exact: true }).click();
       await expect(row).toContainText('revoked');
@@ -106,21 +124,16 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
     await test.step('deny organisation credentials on privileged platform routes', async () => {
       expect((await browserApi(page, '/platform/organisations')).status).toBe(403);
       await page.goto('/platform');
-      await expect(page.getByRole('status')).toContainText('multi-factor');
+      await expect(page.getByRole('status')).toContainText('unauthorized');
       await expect(page.getByRole('button', { name: 'Approve', exact: true })).toHaveCount(0);
     });
-    await test.step('submit and review an organisation using an authorised platform session', async () => {
+    await test.step('submit an organisation for platform review', async () => {
       await page.goto('/app');
-      await page.getByLabel('Selected organisation').selectOption(organisationA);
+      await page.getByLabel('Active organisation').selectOption(organisationA);
+      await page.goto('/app/settings');
+      await page.getByRole('button', { name: 'Verification & ownership', exact: true }).click();
       await page.getByRole('button', { name: 'Submit for review' }).click();
       await expect(page.getByText('Status: submitted', { exact: true })).toBeVisible();
-      await login(admin, 'platform-browser@example.test');
-      await admin.getByRole('link', { name: 'Platform administration' }).click();
-      await admin.getByRole('combobox', { name: 'Organisation', exact: true }).selectOption(organisationA);
-      await admin.getByRole('button', { name: 'Start review', exact: true }).click();
-      await expect(admin.getByRole('combobox', { name: 'Organisation', exact: true })).toContainText('under_review');
-      await admin.getByRole('button', { name: 'Approve', exact: true }).click();
-      await expect(admin.getByRole('combobox', { name: 'Organisation', exact: true })).toContainText('approved');
     });
     await test.step('reset password through delivered email and invalidate existing sessions', async () => {
       await page.bringToFront();
@@ -143,6 +156,5 @@ test('organisation lifecycle, invitation, tenant isolation, ownership, platform 
     });
   } finally {
     await memberContext.close();
-    await adminContext.close();
   }
 });

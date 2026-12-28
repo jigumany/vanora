@@ -6,6 +6,8 @@ use Illuminate\Support\Facades\DB;
 use Tests\Support\TestMalwareScanner;
 use Tests\TestCase;
 
+require_once __DIR__.'/Support/Concurrency.php';
+
 uses(TestCase::class, DatabaseTransactions::class)->in('Feature');
 uses(TestCase::class)->in('Concurrency');
 

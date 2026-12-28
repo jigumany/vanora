@@ -7,11 +7,12 @@ services:
       - verification_source:/verification
     command: sleep infinity
   api:
-    volumes:
+    volumes: !override
       - verification_source:/var/www/html
     environment: &verification-key
       APP_KEY: 'base64:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='
   nginx:
+    ports: !override []
     volumes: !override
       - type: volume
         source: verification_source
@@ -36,17 +37,21 @@ services:
       - verification_postgres_data:/var/lib/postgresql/data
       - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/010-postgis.sql:ro
   horizon:
-    volumes:
+    volumes: !override
       - verification_source:/var/www/html
     environment: *verification-key
   scheduler:
-    volumes:
+    volumes: !override
       - verification_source:/var/www/html
     environment: *verification-key
   web:
+    ports: !override []
     volumes:
       - verification_source:/workspace
       - verification_next:/workspace/apps/web/.next
+      - web_node_modules:/workspace/apps/web/node_modules
+  mailpit:
+    ports: !override []
   browser:
     volumes:
       - verification_source:/workspace
@@ -54,4 +59,3 @@ volumes:
   verification_source:
   verification_next:
   verification_postgres_data:
-    name: vanora_verification_postgres_data

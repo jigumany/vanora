@@ -8,11 +8,13 @@ use App\Models\OrganisationMembership;
 use App\Models\User;
 use Database\Seeders\AccessControlSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 it('serializes two primary-depot changes waiting concurrently on the organisation lock', function (): void {
     $this->seed(AccessControlSeeder::class);
+    $suffix = Str::lower(Str::random(12));
     $actor = User::factory()->create();
-    $organisation = app(RegisterOrganisation::class)->handle($actor, ['name' => 'Depot Race', 'slug' => 'depot-race', 'type' => 'transport_company'], null);
+    $organisation = app(RegisterOrganisation::class)->handle($actor, ['name' => 'Depot Race '.$suffix, 'slug' => 'depot-race-'.$suffix, 'type' => 'transport_company'], null);
     $membership = OrganisationMembership::query()->where('organisation_id', $organisation->getKey())->firstOrFail();
     $context = new TenantContext($organisation, $actor, $membership);
     $data = ['name' => 'Base', 'address_line_1' => '1 Example Street', 'city' => 'Preston', 'postcode' => 'PR1 1AA'];

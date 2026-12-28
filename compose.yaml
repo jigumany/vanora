@@ -17,6 +17,7 @@ services:
       COMPOSER_PROCESS_TIMEOUT: 1800
       APP_ENV: ${APP_ENV:-local}
       APP_DEBUG: ${APP_DEBUG:-true}
+      MFA_ENFORCEMENT_ENABLED: ${MFA_ENFORCEMENT_ENABLED:-true}
       APP_KEY: ${APP_KEY:-}
       APP_URL: ${APP_URL:-http://localhost:8000}
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
@@ -123,7 +124,7 @@ services:
       NEXT_TELEMETRY_DISABLED: "1"
       npm_config_store_dir: /pnpm/store
       API_INTERNAL_URL: ${API_INTERNAL_URL:-http://nginx/api/v1}
-      NEXT_PUBLIC_API_URL: ${API_BROWSER_URL:-http://localhost:8000/api/v1}
+      NEXT_PUBLIC_API_URL: ${API_BROWSER_URL:-/api/v1}
     depends_on:
       nginx: { condition: service_started }
     healthcheck:

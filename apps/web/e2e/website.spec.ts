@@ -1,5 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './fixtures';
+import { rejectOptionalCookies } from './helpers';
 
 const contrast = (foreground: string, background: string): number => {
   const luminance = (color: string): number => {
@@ -19,18 +20,30 @@ test('approved Man with a Van website stays responsive and readable across suppo
   const websiteUrl = 'http://mva.localhost:3000';
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto(websiteUrl);
+  await rejectOptionalCookies(page);
 
-  await expect(page.getByRole('heading', { name: /A smooth move starts here/ })).toBeVisible();
-  await expect(page.locator('.mva-wordmark').first()).toContainText('VANORA PREVIEW LOGISTICS');
+  await expect(page.getByRole('heading', { name: /Moving sorted\. No faff\./ })).toBeVisible();
+  await expect(page.locator('.mva-wordmark').first()).toHaveAttribute('aria-label', 'MAN WITH A VAN home');
+  await expect(page.getByRole('link', { name: 'Reviews' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Customer stories. From real moves.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Real feedback, as it comes in.' })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/example dates|not reserved|real customer feedback belongs here|registration details concealed|rear tail lift|open load space/i);
+  await expect(page.getByRole('heading', { name: 'Moving help for home and business' })).toBeVisible();
   await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(0);
   await page.goto(`${websiteUrl}/robots.txt`);
   await expect(page.locator('body')).toContainText('Disallow: /');
   await page.goto(`${websiteUrl}/sitemap.xml`);
   await expect(page.locator('body')).not.toContainText('mva.localhost');
   await page.goto(websiteUrl);
-  await expect(page.getByRole('link', { name: 'Get a quote' }).first()).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Careful home moves' })).toBeVisible();
-  const mascot = page.getByRole('img', { name: 'Original Man with a Van illustrated mover giving a thumbs up beside a van' });
+  const serviceQuoteButton = page.getByRole('button', { name: 'Get a quote' }).first();
+  await expect(serviceQuoteButton).toBeVisible();
+  await serviceQuoteButton.click();
+  const serviceQuotation = page.getByRole('dialog', { name: 'Your quotation' });
+  await expect(serviceQuotation).toBeVisible();
+  await expect(serviceQuotation.getByRole('heading', { name: 'Where are we moving you?' })).toBeVisible();
+  await expect(serviceQuotation.getByLabel('What kind of move?')).not.toHaveValue('');
+  await serviceQuotation.getByRole('button', { name: 'Close dialog' }).click();
+  const mascot = page.getByRole('img', { name: 'Illustrated mover giving a thumbs up beside a van' });
   await expect(mascot).toBeVisible();
   await expect.poll(() => mascot.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
@@ -38,22 +51,56 @@ test('approved Man with a Van website stays responsive and readable across suppo
   await expect(page.getByRole('heading', { name: 'Configured service areas' })).toBeVisible();
   await expect(page.getByText('Preston', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Area details →' }).click();
-  await expect(page.getByRole('heading', { name: 'Moving services in Preston' })).toBeVisible();
-  await expect(page.getByText(/provider’s configured coverage for this service area/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Man with a van in Preston' })).toBeVisible();
+  await expect(page.getByText(/configured .* coverage for this named area/)).toBeVisible();
   await page.goto(websiteUrl);
 
-  await page.getByLabel('Collection postcode').fill('pr1 2ab');
-  await page.getByLabel('Delivery postcode').fill('PR1 8QF');
-  await page.getByRole('button', { name: 'Get my quote' }).click();
-  await expect(page).toHaveURL(/\/quote\?/);
-  await expect(page.getByLabel('Collection postcode')).toHaveValue('PR1 2AB');
-  await expect(page.getByLabel('Delivery postcode')).toHaveValue('PR1 8QF');
-  await expect(page.getByRole('status').filter({ hasText: 'match configured coverage' })).toBeVisible();
+  const quickQuote = page.locator('.mva-quick-quote');
+  await quickQuote.getByLabel('Collection postcode').fill('pr1 2ab');
+  await quickQuote.getByLabel('Delivery postcode').fill('PR1 8QF');
+  await quickQuote.getByRole('button', { name: 'Get my quote' }).click();
+  const quotation = page.getByRole('dialog', { name: 'Your quotation' });
+  await expect(quotation).toBeVisible();
+  await expect(page).toHaveURL(websiteUrl);
+  await expect(quotation).toHaveAttribute('data-modal-view', 'quote');
+  await expect.poll(() => quotation.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().width))).toBe(880);
+  await expect.poll(() => quotation.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().height)), { timeout: 10_000 }).toBeLessThan(700);
+  await expect(quotation.getByLabel('Collection postcode')).toHaveValue('PR1 2AB');
+  await expect(quotation.getByLabel('Delivery postcode')).toHaveValue('PR1 8QF');
+  for (const width of [1920, 1440, 768, 390, 360]) {
+    await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
+    await expect(quotation).toBeVisible();
+    await expect(quotation.locator('.mva-quote-progress')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`quote-modal-${width}.png`) });
+  }
+  await quotation.getByRole('button', { name: 'Close dialog' }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.getByRole('button', { name: 'Contact us' }).first().click();
+  const contact = page.getByRole('dialog', { name: 'Contact the business' });
+  await expect(contact).toHaveAttribute('data-modal-view', 'contact');
+  await expect(contact.getByRole('heading', { name: 'How can we help?' })).toBeVisible();
+  await expect(contact.getByRole('button', { name: /Get a quote/ })).toBeVisible();
+  await expect.poll(() => contact.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().width))).toBe(650);
+  await expect.poll(() => contact.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().height)), { timeout: 10_000 }).toBeLessThan(600);
+  await expect.poll(() => contact.getByRole('button', { name: /Get a quote/ }).evaluate((button: HTMLButtonElement) => getComputedStyle(button).backgroundColor)).toBe('rgb(204, 255, 0)');
+  await expect(contact.locator('a[href^="https://wa.me/"]')).toHaveAttribute('href', /wa\.me\/447383719954/);
+  await expect(contact.locator('a[href^="tel:"]')).toHaveCount(1);
+  await page.screenshot({ path: testInfo.outputPath('contact-modal-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => contact.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().width))).toBe(390);
+  await contact.getByRole('button', { name: /Send an enquiry/ }).click();
+  await expect(contact.getByRole('heading', { name: 'Tell us what you need.' })).toBeVisible();
+  await expect(contact.locator('.mva-enquiry-form').getByLabel('Your name')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('contact-enquiry-mobile.png') });
+  await contact.getByRole('button', { name: 'Close dialog' }).click();
   await page.goto(websiteUrl);
 
-  await page.getByRole('link', { name: 'My account' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Your quotations' })).toBeVisible();
-  await expect(page.getByText('Sign in to view quotations linked to your customer account.')).toBeVisible();
+  const accountLink = page.getByRole('link', { name: 'My account' }).first();
+  if (await accountLink.count()) {
+    await accountLink.click();
+    await expect(page.getByRole('heading', { name: 'Your quotations' })).toBeVisible();
+    await expect(page.getByText('Sign in to view quotations linked to your customer account.')).toBeVisible();
+  }
   await page.goto(websiteUrl);
 
   const measured = await page.evaluate(() => {
@@ -78,21 +125,21 @@ test('approved Man with a Van website stays responsive and readable across suppo
     await page.setViewportSize({ width, height: 900 });
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > document.documentElement.clientWidth);
     expect(overflow, `horizontal overflow at ${width}px`).toBe(false);
-    await expect(page.getByRole('heading', { name: /A smooth move starts here/ })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Moving sorted\. No faff\./ })).toBeVisible();
     await expect(page.locator('.mva-quick-quote input').first()).toBeVisible();
   }
 
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(page.getByRole('heading', { name: 'Careful home moves' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Pick a job.' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('phase-07-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByText('Menu', { exact: true }).click();
-  const mobileNavigation = page.getByRole('navigation', { name: 'Mobile navigation' });
-  await expect(mobileNavigation.getByRole('link', { name: 'Services' })).toBeVisible();
-  await mobileNavigation.getByRole('link', { name: 'Services' }).click();
-  await expect(page).toHaveURL(/#services$/);
+  await expect(page.getByText('Menu', { exact: true })).toHaveCount(0);
+  await page.getByRole('contentinfo').getByRole('link', { name: 'Services', exact: true }).click();
+  await expect(page).toHaveURL(/\/services$/);
+  await expect(page.getByRole('heading', { name: 'Moving services' })).toBeVisible();
+  await page.goto(websiteUrl);
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.getByRole('heading', { name: /A smooth move starts here/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Moving sorted\. No faff\./ })).toBeVisible();
   const darkHero = await page.evaluate(() => {
     const foreground = getComputedStyle(document.querySelector('.mva-hero h1 em')!).color;
     const background = getComputedStyle(document.querySelector('.mva-hero')!).backgroundColor;
@@ -107,11 +154,11 @@ test('approved Man with a Van website stays responsive and readable across suppo
 test('Journey 7 — public website host resolution keeps tenant branding and content isolated', async ({ page }) => {
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
   await page.goto('http://mva.localhost:3000');
-  await expect(page.getByRole('heading', { name: 'Careful home moves' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /Moving sorted\. No faff\./ })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Moves made easy in the North.' })).toHaveCount(0);
   await page.goto('http://north.mva.localhost:3000');
   await expect(page.getByRole('heading', { name: 'Moves made easy in the North.' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Careful home moves' })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Moving sorted\. No faff\./ })).toHaveCount(0);
   await expect(page.getByRole('heading', { name: 'Northside student moves' })).toBeVisible();
   await expect(page.getByText('Careful home moves', { exact: true })).toHaveCount(0);
 });

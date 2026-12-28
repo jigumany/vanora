@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 600" role="img" aria-label="Illustrated compact moving van">
+  <rect width="900" height="600" fill="#efeff3"/><circle cx="744" cy="118" r="64" fill="#ccff00"/>
+  <rect y="440" width="900" height="160" fill="#d9d9e4"/><ellipse cx="440" cy="458" rx="310" ry="24" fill="#c2c2d0"/>
+  <path d="M160 245h375l112 103v119H160z" fill="#fff" stroke="#2549d8" stroke-width="14" stroke-linejoin="round"/>
+  <path d="M535 260h76l82 84H535z" fill="#dce7ff" stroke="#2549d8" stroke-width="12"/>
+  <path d="M176 390h482v58H176z" fill="#ccff00"/><path d="M176 445h482v22H176z" fill="#2549d8"/>
+  <rect x="198" y="278" width="214" height="77" rx="5" fill="#f3f5fa"/><text x="220" y="327" font-family="Arial,sans-serif" font-size="28" font-weight="800" fill="#101a2d">SMALL VAN</text>
+  <circle cx="278" cy="466" r="44" fill="#101a2d"/><circle cx="278" cy="466" r="20" fill="#f3f5fa"/><circle cx="565" cy="466" r="44" fill="#101a2d"/><circle cx="565" cy="466" r="20" fill="#f3f5fa"/>
+</svg>

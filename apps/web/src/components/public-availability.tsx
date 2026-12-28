@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from 'react';
 import { api } from '@/lib/browser-api';
+import { usePublicModal } from '@/components/public-modal-provider';
 
 function londonInstant(date: string, time: string): string {
   const nominal = new Date(`${date}T${time}:00Z`);
@@ -11,26 +12,52 @@ function londonInstant(date: string, time: string): string {
   return new Date(nominal.getTime() - (localAsUtc - nominal.getTime())).toISOString();
 }
 
-export function PublicAvailability({ hostname }: { hostname: string }) {
+type CollectionDate = { value: string; label: string };
+
+export function PublicAvailability({ hostname, dates }: { hostname: string; dates: CollectionDate[] }) {
+  const { openQuote } = usePublicModal();
   const [date, setDate] = useState('');
-  const [startTime, setStartTime] = useState('09:00');
-  const [endTime, setEndTime] = useState('12:00');
+  const [window, setWindow] = useState('08:00|11:00');
   const [notice, setNotice] = useState('Choose a date and preferred collection window to check current resources.');
   const [busy, setBusy] = useState(false);
+  const windows = [
+    { label: '08:00–11:00', value: '08:00|11:00' },
+    { label: '11:00–14:00', value: '11:00|14:00' },
+    { label: '14:00–17:00', value: '14:00|17:00' },
+  ];
 
   async function check(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!date) { setNotice('Choose a collection date to check.'); return; }
+    const [startTime, endTime] = window.split('|');
     if (endTime <= startTime) { setNotice('Choose an end time after the start time.'); return; }
     setBusy(true); setNotice('Checking the provider’s current vehicle and verified driver availability…');
+    let resultNotice = 'Availability could not be checked right now. You can still request this preferred date.';
     try {
       const result = await api<{ data: { available: boolean; status: string; reservation_created: false } }>(`/public/websites/${encodeURIComponent(hostname)}/availability/check`, {
         method: 'POST', body: JSON.stringify({ starts_at: londonInstant(date, startTime), ends_at: londonInstant(date, endTime) }),
       });
-      setNotice(result.data.available ? 'Suitable operational resources appear available for this requested window. The provider will confirm this with your quotation and booking.' : 'This window needs provider confirmation. You can still request a quotation with your preferred date.');
-    } catch (error) { setNotice(`${(error as Error).message} You can still add your preferred date to a quotation request.`); }
+      resultNotice = result.data.available ? 'Suitable operational resources appear available for this requested window. The provider will confirm this with your quotation and booking.' : 'This window needs provider confirmation. You can still request a quotation with your preferred date.';
+      setNotice(resultNotice);
+    } catch (error) { resultNotice = `${(error as Error).message} You can still add your preferred date to a quotation request.`; setNotice(resultNotice); }
     finally { setBusy(false); }
+    openQuote({ date, window: `${startTime}–${endTime}`, coverageNotice: resultNotice });
   }
 
-  return <aside className="mva-slot-card"><p className="mva-card-label">PREFERRED COLLECTION</p><h3>Choose a time that suits you.</h3><p>Check the provider’s current working schedules and reservations for a time you choose. This check never reserves a resource.</p><form onSubmit={(event)=>void check(event)} className="mva-availability-form"><label>Date<input type="date" value={date} onChange={event=>setDate(event.target.value)} required/></label><label>From<input type="time" value={startTime} onChange={event=>setStartTime(event.target.value)} required/></label><label>Until<input type="time" value={endTime} onChange={event=>setEndTime(event.target.value)} required/></label><button className="mva-button mva-button-lime" disabled={busy}>{busy?'Checking…':'Check availability'}</button></form><p role="status" aria-live="polite" className="mva-availability-status">{notice}</p><small>Availability is not held. Vehicle capacity and final eligibility are confirmed from your inventory.</small></aside>;
+  return <aside className="mva-slot-card">
+    <h3>When suits you?</h3>
+    <p className="mva-availability-hint">Choose a preferred collection date</p>
+    <form onSubmit={(event) => void check(event)} className="mva-availability-form">
+      <div className="mva-availability-dates" role="group" aria-label="Preferred collection date">
+        {dates.map(option => <button key={option.value} type="button" className={`mva-slot-choice${date === option.value ? ' active' : ''}`} aria-pressed={date === option.value} onClick={() => setDate(option.value)}>{option.label}</button>)}
+      </div>
+      <span className="mva-availability-label">Collection window</span>
+      <div className="mva-availability-windows" role="group" aria-label="Preferred collection window">
+        {windows.map(option => <button key={option.value} type="button" className={`mva-slot-choice${window === option.value ? ' active' : ''}`} aria-pressed={window === option.value} onClick={() => setWindow(option.value)}>{option.label}</button>)}
+      </div>
+      <button className="mva-button mva-button-lime" disabled={busy}>{busy ? 'Checking…' : 'Use this preferred window'} <span aria-hidden="true">→</span></button>
+    </form>
+    <p role="status" aria-live="polite" className="mva-availability-status">{notice}</p>
+    <small>Your preferred date is confirmed by the team when your booking is accepted.</small>
+  </aside>;
 }

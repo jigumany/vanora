@@ -20,6 +20,7 @@ Route::prefix('v1')->group(function (): void {
     require __DIR__.'/quotations.php';
     require __DIR__.'/bookings.php';
     require __DIR__.'/payments.php';
+    require __DIR__.'/crm.php';
     require __DIR__.'/intelligence.php';
     require __DIR__.'/websites.php';
     Route::get('/health', fn () => response()->json(['status' => 'ok']))->name('health');

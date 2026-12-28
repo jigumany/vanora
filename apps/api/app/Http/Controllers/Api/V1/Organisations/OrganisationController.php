@@ -31,7 +31,13 @@ class OrganisationController extends Controller
     {
         abort_unless(UserStatus::tryFrom((string) $request->user()?->getRawOriginal('status')) === UserStatus::Active, 403);
 
-        return OrganisationResource::collection($request->user()->organisations()->wherePivot('status', 'active')->paginate(20));
+        $userId = $request->user()->getKey();
+        $organisations = $request->user()->organisations()
+            ->wherePivot('status', 'active')
+            ->with(['memberships' => fn ($query) => $query->where('user_id', $userId)->where('status', 'active')->with('role.permissions')])
+            ->paginate(20);
+
+        return OrganisationResource::collection($organisations);
     }
 
     public function store(StoreOrganisationRequest $request, RegisterOrganisation $register): JsonResponse

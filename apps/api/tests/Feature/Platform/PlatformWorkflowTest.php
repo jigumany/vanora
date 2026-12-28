@@ -50,6 +50,7 @@ it('fails closed for platform access in production when the user has no confirme
     $this->disableTestMfaSessionSynthesis();
     $this->seed(AccessControlSeeder::class);
     config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
+    config()->set('mfa.enforcement_enabled', true);
     $this->app['env'] = 'production';
     $platformUser = User::factory()->create();
     $platformUser->platformRoles()->attach(AccessRole::query()->where('key', 'platform.super_administrator')->value('id'));
@@ -62,6 +63,7 @@ it('keeps production platform access closed even with a legacy MFA enrollment ti
     $this->disableTestMfaSessionSynthesis();
     $this->seed(AccessControlSeeder::class);
     config()->set('vanora.allow_unverified_platform_access_in_nonproduction', true);
+    config()->set('mfa.enforcement_enabled', true);
     $this->app['env'] = 'production';
     $platformUser = User::factory()->create(['two_factor_confirmed_at' => now()]);
     $platformUser->platformRoles()->attach(AccessRole::query()->where('key', 'platform.super_administrator')->value('id'));

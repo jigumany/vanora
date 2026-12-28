@@ -3,8 +3,11 @@
 services:
   web:
     command: sh -c "corepack enable && pnpm start --hostname 0.0.0.0"
+    environment:
+      NEXT_PUBLIC_API_URL: /api/v1
   api:
     environment: &e2e-env
+      APP_URL: http://localhost:8000
       DB_DATABASE: vanora_e2e
       REDIS_PREFIX: vanora_e2e_
       HORIZON_PREFIX: 'vanora_e2e_horizon:'
