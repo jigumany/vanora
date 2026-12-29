@@ -38,7 +38,7 @@ services:
       MAIL_PORT: ${MAIL_PORT:-587}
       MAIL_USERNAME: ${MAIL_USERNAME:?set transactional mail username}
       MAIL_PASSWORD: ${MAIL_PASSWORD:?set transactional mail password}
-      MAIL_SCHEME: ${MAIL_SCHEME:-tls}
+      MAIL_SCHEME: ${MAIL_SCHEME:-smtp}
       MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:?set verified transactional sender}
       MAIL_FROM_NAME: Vanora
       CLAMD_HOST: clamav
