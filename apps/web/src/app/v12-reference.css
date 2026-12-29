@@ -121,6 +121,19 @@ button:disabled *{color:#505064!important}
 .mva-site[data-palette="mva_blue_lime"] .mva-availability h2{color:#fff!important}
 .mva-site[data-palette="mva_blue_lime"] .mva-availability h2 em{color:#ccff00!important}
 @media(max-width:700px){.mva-site[data-palette="mva_blue_lime"] .mva-fleet-card>.mva-fleet-photo{height:100%;min-height:155px}.mva-site[data-palette="mva_blue_lime"] #services .mva-service-card>.mva-card-photo{height:118px}}
+/* On phones, the real vehicle showcase needs a full-width image and copy. The
+   desktop split becomes too narrow for readable text at mobile widths. */
+@media(max-width:700px){
+  .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase{display:flex;flex-direction:column}
+  .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase>.mva-fleet-photo{width:100%;height:auto;min-height:0;aspect-ratio:16/9;object-fit:cover}
+  .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase .mva-fleet-copy{width:100%;padding:18px}
+  .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase .mva-fleet-copy p{font-size:14px;line-height:1.6}
+  .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase .mva-fleet-details{padding-left:20px;line-height:1.6}
+  .mva-site[data-palette="mva_blue_lime"] .mva-mobile-bar{gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));}
+  .mva-site[data-palette="mva_blue_lime"] .mva-mobile-bar>*{flex:1 1 0;min-width:0;min-height:48px;padding:12px 8px;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;line-height:1.2;font-size:13px}
+  .mva-site[data-palette="mva_blue_lime"] .mva-mobile-contact-trigger{background:#fff;color:#1800ff;border:1px solid #1800ff;border-radius:8px;font-weight:850;cursor:pointer}
+  .mva-site[data-palette="mva_blue_lime"]{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
+}
 
 /* Footer has four real content groups; keep every group on the same desktop row. */
 .mva-site[data-palette="mva_blue_lime"] .mva-footer-grid{display:grid;grid-template-columns:minmax(0,1.5fr) repeat(2,minmax(0,1fr));gap:40px;padding-bottom:0}

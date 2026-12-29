@@ -47,6 +47,30 @@ test('approved Man with a Van website stays responsive and readable across suppo
   await expect(mascot).toBeVisible();
   await expect.poll(() => mascot.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fleetShowcase = page.locator('.mva-fleet-showcase');
+  await expect(fleetShowcase).toBeVisible();
+  const mobileFleetLayout = await fleetShowcase.evaluate((card) => {
+    const cardRect = card.getBoundingClientRect();
+    const photoRect = card.querySelector('img')!.getBoundingClientRect();
+    const copyRect = card.querySelector('.mva-fleet-copy')!.getBoundingClientRect();
+    return { cardWidth: cardRect.width, photoWidth: photoRect.width, copyWidth: copyRect.width, copyTop: copyRect.top, photoBottom: photoRect.bottom, documentWidth: document.documentElement.scrollWidth, viewportWidth: window.innerWidth };
+  });
+  expect(mobileFleetLayout.photoWidth).toBeGreaterThan(mobileFleetLayout.cardWidth - 4);
+  expect(mobileFleetLayout.copyWidth).toBeGreaterThan(mobileFleetLayout.cardWidth - 4);
+  expect(mobileFleetLayout.copyTop).toBeGreaterThanOrEqual(mobileFleetLayout.photoBottom - 1);
+  expect(mobileFleetLayout.documentWidth).toBeLessThanOrEqual(mobileFleetLayout.viewportWidth);
+  const mobileBar = page.locator('.mva-mobile-bar');
+  const mobileContact = mobileBar.getByRole('button', { name: 'Contact us' });
+  const mobileQuote = mobileBar.getByRole('button', { name: 'Get a quote' });
+  await expect(mobileContact).toBeVisible();
+  await expect(mobileQuote).toBeVisible();
+  await expect.poll(() => mobileContact.evaluate((button: HTMLButtonElement) => getComputedStyle(button).borderTopColor)).toBe('rgb(24, 0, 255)');
+  await expect.poll(() => mobileQuote.evaluate((button: HTMLButtonElement) => getComputedStyle(button).backgroundColor)).toBe('rgb(204, 255, 0)');
+  const mobileActionWidths = await Promise.all([mobileContact, mobileQuote].map(button => button.evaluate(element => element.getBoundingClientRect().width)));
+  expect(Math.abs(mobileActionWidths[0] - mobileActionWidths[1])).toBeLessThanOrEqual(1);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+
   await page.goto(`${websiteUrl}/areas`);
   await expect(page.getByRole('heading', { name: 'Configured service areas' })).toBeVisible();
   await expect(page.getByText('Preston', { exact: true })).toBeVisible();

@@ -1,5 +1,13 @@
 name: vanora-production
 services:
+  storage-init:
+    image: ${VANORA_API_IMAGE:-vanora/api}:${VANORA_RELEASE:?set VANORA_RELEASE to the immutable release tag}
+    user: "0:0"
+    command: ["sh", "-ec", "mkdir -p storage/app/private/intelligence && chown 1000:1000 storage/app storage/app/private storage/app/private/intelligence && chmod 0770 storage/app storage/app/private storage/app/private/intelligence"]
+    working_dir: /var/www/html/apps/api
+    volumes:
+      - api_storage:/var/www/html/apps/api/storage
+    restart: "no"
   api:
     networks: [app, data]
     build:
@@ -56,6 +64,7 @@ services:
     volumes:
       - api_storage:/var/www/html/apps/api/storage
     depends_on:
+      storage-init: { condition: service_completed_successfully }
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
       clamav: { condition: service_started }

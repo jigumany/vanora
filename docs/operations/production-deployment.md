@@ -29,4 +29,6 @@ Never put real environment values in command history, CI files, issue trackers o
 
 Persistent paths are Postgres data, Redis AOF, private API storage and ClamAV signatures. Back up private media separately from Postgres using encrypted object storage; the database backup alone is not a complete restore. Configure disk and memory alerts, patch Docker/host packages, rotate secrets on a documented schedule, and test an image rollback after every schema change.
 
+The production Compose `storage-init` one-shot service runs before API traffic and repairs ownership of `storage/app`, `storage/app/private`, and `storage/app/private/intelligence` for the API's UID 1000. Keep this initializer attached to the shared API storage volume: uploads and image-processing workers need the same private path to be writable after every release. It changes only these directories, not stored customer files.
+
 External release prerequisites and current status are in the [production launch checklist](production-launch-checklist.md) and [Phase 08 ledger](../phases/phase-08-acceptance.md).
