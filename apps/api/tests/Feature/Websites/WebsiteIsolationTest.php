@@ -161,6 +161,7 @@ it('publishes configured service cards independently from operational service en
         'verified_at' => now(), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
 
     $this->getJson('/api/v1/public/websites/resolve?hostname='.$hostname)->assertOk()
+        ->assertJsonStructure(['data' => ['services' => [], 'areas' => [], 'reviews' => [], 'media' => [], 'fleet' => []]])
         ->assertJsonPath('data.services.0.description', 'Tenant-authored move information.')
         ->assertJsonPath('data.services.0.title', 'Careful furniture moves')
         ->assertJsonPath('data.services.0.display_order', 3);

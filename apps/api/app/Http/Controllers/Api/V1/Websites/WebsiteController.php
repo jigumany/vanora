@@ -281,15 +281,15 @@ final class WebsiteController
             ->where('organisation_services.website_visible', true)->where('transport_services.is_active', true)
             ->orderBy('organisation_services.website_display_order')->orderBy('transport_services.name')
             ->get(['transport_services.public_id as id', 'transport_services.name', 'organisation_services.website_title as title',
-                'organisation_services.public_description as description', 'organisation_services.website_display_order as display_order']);
+                'organisation_services.public_description as description', 'organisation_services.website_display_order as display_order'])->all();
         $areas = DB::table('service_areas')->where('organisation_id', $organisation->id)->where('is_active', true)
-            ->orderBy('name')->limit(20)->get(['name', 'purpose']);
+            ->orderBy('name')->limit(20)->get(['name', 'purpose'])->all();
         $reviews = DB::table('organisation_website_reviews')->where('organisation_id', $organisation->id)->where('status', 'published')
-            ->orderByDesc('created_at')->limit(10)->get(['author_label as name', 'body as text', 'source_label', 'status']);
+            ->orderByDesc('created_at')->limit(10)->get(['author_label as name', 'body as text', 'source_label', 'status'])->all();
         $media = DB::table('organisation_website_media')->where('organisation_id', $organisation->id)->where('status', 'approved')
             ->where('scanner_status', 'clean')->orderByDesc('created_at')
             ->get(['public_id as id', 'kind', 'title', 'alt_text', 'width_px', 'height_px'])
-            ->map(fn (object $row): array => (array) $row + ['url' => '/api/v1/public/websites/'.rawurlencode($hostname).'/media/'.rawurlencode($row->id)]);
+            ->map(fn (object $row): array => (array) $row + ['url' => '/api/v1/public/websites/'.rawurlencode($hostname).'/media/'.rawurlencode($row->id)])->values()->all();
         $visibleVehicleTypeIds = DB::table('vehicles')->where('organisation_id', $organisation->id)->where('status', 'active')
             ->where('website_visible', true)->where('capacity_verified', true)->distinct()->pluck('vehicle_type_id');
         $fleet = DB::table('vehicle_types as vt')->join('organisation_service_vehicle_types as osv', 'osv.vehicle_type_id', '=', 'vt.id')
@@ -307,7 +307,7 @@ final class WebsiteController
                     'capacity_label' => $row->capacity_label, 'description' => $row->description
                         ?: 'The provider will check this vehicle category against your confirmed items and access requirements.',
                     'equipment' => is_array($equipment) ? array_values(array_filter($equipment, 'is_string')) : []];
-            });
+            })->all();
 
         $primaryHostname = DB::table('organisation_website_domains')->where('organisation_id', $organisation->id)
             ->where('is_active', true)->whereNotNull('verified_at')->where('is_primary', true)->value('hostname') ?: $hostname;
