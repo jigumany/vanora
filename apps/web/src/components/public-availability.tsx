@@ -37,7 +37,7 @@ export function PublicAvailability({ hostname, dates }: { hostname: string; date
       const result = await api<{ data: { available: boolean; status: string; reservation_created: false } }>(`/public/websites/${encodeURIComponent(hostname)}/availability/check`, {
         method: 'POST', body: JSON.stringify({ starts_at: londonInstant(date, startTime), ends_at: londonInstant(date, endTime) }),
       });
-      resultNotice = result.data.available ? 'Suitable operational resources appear available for this requested window. The provider will confirm this with your quotation and booking.' : 'This window needs provider confirmation. You can still request a quotation with your preferred date.';
+      resultNotice = result.data.available ? 'This preferred window appears to fit the current schedule. The provider will confirm the date with your quotation and booking.' : 'This is a preferred collection window, not a confirmed booking time. The team will confirm the date with your quotation.';
       setNotice(resultNotice);
     } catch (error) { resultNotice = `${(error as Error).message} You can still add your preferred date to a quotation request.`; setNotice(resultNotice); }
     finally { setBusy(false); }

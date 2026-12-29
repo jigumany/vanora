@@ -130,7 +130,7 @@ button:disabled *{color:#505064!important}
   .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase .mva-fleet-copy p{font-size:14px;line-height:1.6}
   .mva-site[data-palette="mva_blue_lime"] .mva-fleet-showcase .mva-fleet-details{padding-left:20px;line-height:1.6}
   .mva-site[data-palette="mva_blue_lime"] .mva-mobile-bar{gap:10px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));}
-  .mva-site[data-palette="mva_blue_lime"] .mva-mobile-bar>*{flex:1 1 0;min-width:0;min-height:48px;padding:12px 8px;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;line-height:1.2;font-size:13px}
+  .mva-site[data-palette="mva_blue_lime"] .mva-mobile-bar>*{box-sizing:border-box;flex:0 0 calc((100% - 10px)/2);width:calc((100% - 10px)/2);min-width:0;min-height:48px;padding:12px 8px;display:flex;align-items:center;justify-content:center;text-align:center;white-space:nowrap;line-height:1.2;font-size:13px}
   .mva-site[data-palette="mva_blue_lime"] .mva-mobile-contact-trigger{background:#fff;color:#1800ff;border:1px solid #1800ff;border-radius:8px;font-weight:850;cursor:pointer}
   .mva-site[data-palette="mva_blue_lime"]{padding-bottom:calc(72px + env(safe-area-inset-bottom))}
 }

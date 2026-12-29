@@ -19,7 +19,8 @@ async function submitPublicRequest(page: import('@playwright/test').Page, email:
 
   await expect(quotation.getByRole('heading', { name: 'What are you moving?' })).toBeVisible();
   if (withManualInventory) {
-    const manualInventory = quotation.getByRole('region', { name: 'Enter items manually' });
+    const manualInventory = quotation.locator('details.mva-manual-inventory');
+    await manualInventory.locator('summary').first().click();
     await manualInventory.getByLabel('Item name').fill('Customer reported sofa');
     await manualInventory.getByLabel('Quantity').fill('1');
     await manualInventory.getByRole('button', { name: 'Add item' }).click();
@@ -52,33 +53,27 @@ test('Journey 2 — customer submits a manual inventory quotation request', asyn
   await submitPublicRequest(page, `phase07-manual-${Date.now()}@example.test`, true);
   const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
   await expect(recognition.getByText(/Customer reported sofa × 1 · customer reported/)).toBeVisible();
-  await expect(recognition.getByRole('button', { name: 'Confirm manual inventory' })).toBeVisible();
-  await recognition.getByRole('button', { name: 'Confirm manual inventory' }).click();
+  await expect(recognition.getByRole('button', { name: 'Confirm item list' })).toBeVisible();
+  await recognition.getByRole('button', { name: 'Confirm item list' }).click();
   await expect(recognition.getByRole('status')).toContainText('Manual inventory confirmed');
 });
 
 test('Journey 3 — customer continues manually after an authorised AI analysis failure', async ({ page }) => {
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
-  await submitPublicRequest(page, `phase07-ai-recovery-${Date.now()}@example.test`, false);
-  const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
-  await recognition.locator('input[name="photos"]').setInputFiles('e2e/fixtures/sofa.png');
-  await recognition.getByLabel('I agree to use photo recognition for this request.').check();
-  await recognition.getByRole('button', { name: 'Upload photos' }).click();
-  await expect(recognition.getByRole('list', { name: 'Uploaded photos' })).toContainText('sofa.png · ready', { timeout: 120_000 });
   await page.route('**/api/v1/guest/quote-requests/*/inventory-analyses', route => route.request().method() === 'POST'
     ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'The test AI provider is unavailable.' }) })
     : route.continue());
-  await recognition.getByRole('button', { name: 'Recognize items' }).click();
+  await submitPublicRequest(page, `phase07-ai-recovery-${Date.now()}@example.test`, false);
+  const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
+  await expect(recognition.getByRole('list', { name: 'Uploaded photos' })).toContainText('sofa.png · ready', { timeout: 120_000 });
   await expect(recognition.getByRole('status')).toContainText('continue with the provider’s manual inventory workflow');
-  const manualItemForm = recognition.locator('form').filter({ hasText: 'Add an item manually' });
+  const manualItemForm = recognition.locator('details').filter({ hasText: 'Prefer to add items manually?' });
+  await manualItemForm.locator('summary').click();
   await manualItemForm.getByLabel('Item name').fill('Manually recovered bookcase');
   await manualItemForm.getByLabel('Quantity').fill('1');
-  await manualItemForm.getByLabel('length mm').fill('1800');
-  await manualItemForm.getByLabel('width mm').fill('800');
-  await manualItemForm.getByLabel('height mm').fill('400');
-  await manualItemForm.getByLabel('weight grams').fill('42000');
-  await manualItemForm.getByRole('button', { name: 'Save manual item' }).click();
+  await manualItemForm.getByRole('button', { name: 'Add item' }).click();
   await expect(recognition.getByText(/Manually recovered bookcase × 1 · customer reported/)).toBeVisible();
-  await recognition.getByRole('button', { name: 'Confirm manual inventory' }).click();
+  await expect(recognition.getByRole('button', { name: 'Confirm item list' })).toBeVisible();
+  await recognition.getByRole('button', { name: 'Confirm item list' }).click();
   await expect(recognition.getByRole('status')).toContainText('Manual inventory confirmed');
 });

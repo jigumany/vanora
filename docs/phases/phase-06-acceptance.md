@@ -33,6 +33,13 @@ OpenAI is the initial adapter candidate. Current official documentation reviewed
 
 Do not reset the `vanora` database or remove Docker volumes. Preserve Phase 02 MFA/recovery and production platform lockouts, Phase 03 malware scan restrictions, and all Phase 04/05 invariants. AI never sets price, guarantees capacity, reserves resources or creates a booking. Do not start Phase 07. Do not commit secrets, customer images or `.env` files.
 
+## Post-acceptance quotation UX update — 2026-12-29
+
+- The private preview API returns re-encoded JPEG. The browser client now validates that same content type, so authorized thumbnails can render for both customer and provider views. Unprepared or unapproved images remain hidden behind a status placeholder.
+- Customer and provider photo uploads now start recognition automatically only after all images are prepared and scanner-approved. Reopening a request alone does not trigger another paid analysis. Human review and confirmation remain required; AI estimates do not become measured dimensions, price, or capacity.
+- The customer form shows local previews before upload; both customer and provider request workspaces show private server-side previews after upload, with an enlarged view.
+- Verification for this post-acceptance change: the complete isolated Playwright browser stage passed all 11 tests, including the customer quote/manual fallback journeys, responsive website, CRM navigation, and tenant workflows. TypeScript and focused ESLint checks passed; the broader backend, Pint, Larastan, frontend unit, and production build gates passed earlier in the same work session. The final edits after those gates were confined to frontend behavior, styles, and browser tests. ESLint reported two existing warnings in `browser-api.ts`; no errors.
+
 ## Final acceptance checkpoint — 2026-12-17
 
 Docker access was restored through approved elevated execution. API, Horizon and Scheduler have GD with JPEG, PNG and WebP support. The initial remaining browser failure was traced to a malformed 68-byte synthetic `sofa.png` fixture; a valid 256×192 GD-generated synthetic fixture fixed preparation. The Playwright photo poll now observes the guest-authorized UI rather than an unauthenticated helper call, and status/measurement locators target their unique controls. The verifier now waits for all health-checked services before browser execution, avoiding cold-start API races.
