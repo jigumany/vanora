@@ -76,8 +76,10 @@ it('accepts a photo-only request and privately stores, prepares, analyzes, and c
     (new PrepareQuoteRequestImage($imageId))->handle();
     $this->actingAs($this->customer, 'web')->getJson('/api/v1/quote-requests/'.$this->requestId.'/images')->assertOk()
         ->assertJsonPath('data.0.processing_status', 'ready');
-    $this->actingAs($this->customer, 'web')->get('/api/v1/quote-requests/'.$this->requestId.'/images/'.$imageId.'/preview')->assertOk()
-        ->assertHeader('Content-Type', 'image/jpeg')->assertHeader('X-Content-Type-Options', 'nosniff');
+    $this->actingAs($this->customer, 'web')->withHeader('Origin', 'http://localhost:3000')
+        ->get('/api/v1/quote-requests/'.$this->requestId.'/images/'.$imageId.'/preview')->assertOk()
+        ->assertHeader('Content-Type', 'image/jpeg')->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertHeader('Access-Control-Expose-Headers', 'X-Request-Id, X-Content-Type-Options');
 
     $started = $this->actingAs($this->customer, 'web')->withHeader('Idempotency-Key', 'vision-test-1')
         ->postJson('/api/v1/quote-requests/'.$this->requestId.'/inventory-analyses', [])->assertStatus(202);
