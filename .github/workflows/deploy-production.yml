@@ -77,8 +77,8 @@ jobs:
           IMAGE_OWNER: ${{ github.repository_owner }}
         run: |
           IMAGE_OWNER="${IMAGE_OWNER,,}"
-          docker buildx build --push --file infrastructure/docker/php/Dockerfile.production --tag "ghcr.io/$IMAGE_OWNER/vanora-api:$RELEASE_TAG" .
-          docker buildx build --push --file infrastructure/docker/web/Dockerfile.production --tag "ghcr.io/$IMAGE_OWNER/vanora-web:$RELEASE_TAG" .
+          docker buildx build --push --provenance=false --file infrastructure/docker/php/Dockerfile.production --tag "ghcr.io/$IMAGE_OWNER/vanora-api:$RELEASE_TAG" .
+          docker buildx build --push --provenance=false --file infrastructure/docker/web/Dockerfile.production --tag "ghcr.io/$IMAGE_OWNER/vanora-web:$RELEASE_TAG" .
       - name: Configure deployment SSH
         env:
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
