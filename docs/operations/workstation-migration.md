@@ -98,7 +98,7 @@ The supported local preview hostname is `mva.localhost`; modern browsers resolve
 - API health: [http://localhost:8000/api/v1/health](http://localhost:8000/api/v1/health)
 - Mailpit: [http://localhost:8025/](http://localhost:8025/)
 
-Local account emails are `admin@vanora.test`, `owner@manwithavan.test`, `driver@manwithavan.test` and `customer@manwithavan.test`. Passwords are in the ignored local environment files only; use `docs/operations/local-demo-access.md` for variable names. Platform administrator and owner actions require MFA. Save recovery codes in a password manager.
+Local account emails are `admin@vanora.test`, `owner@manwithavan.test`, `driver@manwithavan.test` and `customer@manwithavan.test`. Keep passwords in the ignored root and `apps/api/.env` files; do not copy them into source, screenshots, logs or tickets. Platform administrator and owner actions require MFA. Save recovery codes in a password manager.
 
 To provision local accounts without overwriting an existing password, configure local environment values and run:
 

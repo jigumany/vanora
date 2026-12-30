@@ -32,7 +32,7 @@ beforeEach(function (): void {
     ];
 });
 
-it('creates a guest request with a one-time credential and immutable customer measurements', function (): void {
+it('creates a direct guest request without email verification and snapshots customer measurements', function (): void {
     $response = $this->postJson('/api/v1/quote-requests', $this->payload)->assertCreated();
     $requestId = $response->json('data.id');
     $credential = $response->json('guest_access_credential');
@@ -42,8 +42,10 @@ it('creates a guest request with a one-time credential and immutable customer me
         ->and($request->contact_verified_at)->toBeNull()
         ->and($request->items()->first()->snapshot_name)->toBe('Custom desk')
         ->and($request->items()->first()->weight_grams)->toBe(25000);
-    expect($response->json())->not->toHaveKey('contact_verification_code_hash');
-    Mail::assertQueued(QuoteRequestVerificationMail::class);
+    expect($response->json())->not->toHaveKey('contact_verification_code_hash')
+        ->and($request->contact_verification_code_hash)->toBeNull()
+        ->and($request->contact_verification_expires_at)->toBeNull();
+    Mail::assertNothingQueued();
 });
 
 it('sends provider-assisted guest access by email without returning its credential to the operator', function (): void {

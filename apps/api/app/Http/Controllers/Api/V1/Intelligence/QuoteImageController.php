@@ -49,7 +49,8 @@ final class QuoteImageController
         $quote = $access->handle($request, $permissions);
         $imageId = (string) $request->route('image');
         $image = $quote->images()->where('public_id', $imageId)->firstOrFail();
-        abort_unless($image->prepared_storage_key !== null && $image->processing_status === 'ready', 409, 'The photograph preview is being prepared.');
+        abort_unless($image->prepared_storage_key !== null && $image->processing_status === 'ready'
+            && $image->security_status === 'scanner_approved', 409, 'The photograph preview is being securely prepared.');
         $stream = Storage::disk($image->disk)->readStream($image->prepared_storage_key);
         abort_unless(is_resource($stream), 404);
 

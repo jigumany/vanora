@@ -2,7 +2,7 @@ import { expect } from '@playwright/test';
 import { test } from './fixtures';
 import { browserApi, createOrganisation, login, mailVerificationCode, register, rejectOptionalCookies } from './helpers';
 
-test('provider publishes a rate and a guest submits and verifies a quotation request', async ({ browser, page }, testInfo) => {
+test('provider publishes a rate and a guest can quote before verifying email for booking', async ({ browser, page }, testInfo) => {
   test.setTimeout(900_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
@@ -129,9 +129,6 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     const requestId = requestPayload.data.id as string;
     const guestCredential = requestPayload.guest_access_credential as string;
     expect(guestCredential).toHaveLength(64);
-    const code = await mailVerificationCode(guest, customerEmail);
-    const verified = await browserApi(guest, '/guest/quote-request/verify', 'POST', { request_id: requestId, credential: guestCredential, code });
-    expect(verified.status, JSON.stringify(verified.body)).toBe(200);
     await guest.goto('/quote/access');
     await guest.getByLabel('Request ID').fill(requestId);
     await guest.getByLabel('Private access credential').fill(guestCredential);
@@ -192,6 +189,9 @@ test('provider publishes a rate and a guest submits and verifies a quotation req
     await expect(guest.getByText(/Acceptance does not create a booking or payment/)).toBeVisible();
     await expect(guest.getByRole('button', { name: 'Create booking', exact: true })).toBeVisible();
     await guest.getByRole('button', { name: 'Create booking', exact: true }).click();
+    await expect(guest.getByLabel('Email verification code')).toBeVisible();
+    await guest.getByLabel('Email verification code').fill(await mailVerificationCode(guest, customerEmail));
+    await guest.getByRole('button', { name: 'Verify and book' }).click();
     await expect(guest.getByText(/awaiting provider schedule confirmation/)).toBeVisible();
 
     const websiteSettingsResponse = page.waitForResponse(response => response.url().endsWith(`/organisations/${organisationId}/website`));

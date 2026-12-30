@@ -155,7 +155,11 @@ final class QuoteRequestController
         $customerId = $data['channel'] === 'direct' && $customer !== null ? $customer->getKey() : null;
         $contactVerifiedAt = $customerId === null ? null : now();
         $credential = $contactVerifiedAt ? null : Str::random(64);
-        $verificationCode = $contactVerifiedAt ? null : (string) random_int(100000, 999999);
+        // Public website guests authenticate quote and photo access with their
+        // high-entropy request credential. Verify their email only when
+        // they try to create a booking; do not add a verification step to the
+        // quote request journey.
+        $verificationCode = $contactVerifiedAt || $data['channel'] === 'direct' ? null : (string) random_int(100000, 999999);
 
         $quote = DB::transaction(function () use ($data, $provider, $service, $customerId, $contactVerifiedAt, $credential, $verificationCode, $request): QuoteRequest {
             $quote = QuoteRequest::query()->create([
@@ -236,8 +240,7 @@ final class QuoteRequestController
 
         if ($verificationCode !== null) {
             try {
-                $mailCredential = $data['channel'] === 'direct' ? null : $credential;
-                Mail::to($quote->contact_email)->queue(new QuoteRequestVerificationMail($verificationCode, $mailCredential));
+                Mail::to($quote->contact_email)->queue(new QuoteRequestVerificationMail($verificationCode, $credential));
             } catch (\Throwable $exception) {
                 report($exception);
                 // Keep the request private and unverified; the same request can be retried by the customer.

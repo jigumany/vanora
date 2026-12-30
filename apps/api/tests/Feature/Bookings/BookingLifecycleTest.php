@@ -54,6 +54,13 @@ beforeEach(function (): void {
     $this->quotation = $quotation->fresh();
 });
 
+it('requires the guest email to be verified when creating a booking', function (): void {
+    $this->request->forceFill(['contact_verified_at' => null])->save();
+
+    expect(fn () => app(CreateBookingFromAcceptedQuotation::class)->handle($this->quotation, null, true))
+        ->toThrow(ValidationException::class);
+});
+
 it('creates one idempotent booking with immutable agreement, contacts and ordered stops', function (): void {
     $create = app(CreateBookingFromAcceptedQuotation::class);
     $booking = $create->handle($this->quotation, null, true, null, ['collection' => ['name' => 'Seller', 'telephone' => '+441234567890']]);

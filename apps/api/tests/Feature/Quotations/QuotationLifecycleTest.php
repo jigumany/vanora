@@ -37,10 +37,10 @@ it('creates a tenant sequence number and stable request snapshot for a draft quo
     expect($quotation->revisions->first()->fresh()->snapshot['quote_request']['contact_email'])->toBe('customer@example.test');
 });
 
-it('requires verified customer contact before a provider can create a quotation draft', function (): void {
+it('allows the provider to create a draft before guest email verification', function (): void {
     $this->quoteRequest->forceFill(['contact_verified_at' => null])->save();
-    expect(fn () => app(CreateQuotationDraft::class)->handle($this->quoteRequest->fresh(), $this->owner))
-        ->toThrow(ValidationException::class);
+    $quotation = app(CreateQuotationDraft::class)->handle($this->quoteRequest->fresh(), $this->owner);
+    expect($quotation->status)->toBe('draft')->and($this->quoteRequest->fresh()->contact_verified_at)->toBeNull();
 });
 
 it('issues an immutable itemized fixed revision and accepts it idempotently for the verified guest', function (): void {

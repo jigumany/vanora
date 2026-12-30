@@ -1,6 +1,6 @@
 import { expect } from '@playwright/test';
 import { test } from './fixtures';
-import { mailVerificationCode, rejectOptionalCookies } from './helpers';
+import { rejectOptionalCookies } from './helpers';
 
 const previewUrl = 'http://mva.localhost:3000';
 
@@ -42,10 +42,7 @@ async function submitPublicRequest(page: import('@playwright/test').Page, email:
   await quotation.getByRole('button', { name: 'Send quotation request' }).click();
   const submitted = await emailResponse;
   expect(submitted.status()).toBe(201);
-  await expect(quotation.getByText(/Request sent\. We’ve emailed you a verification code/)).toBeVisible();
-  await quotation.getByLabel('Email verification code').fill(await mailVerificationCode(page, email));
-  await quotation.getByRole('button', { name: 'Verify email' }).click();
-  await expect(quotation.getByRole('status').filter({ hasText: 'Email verified' })).toBeVisible();
+  await expect(quotation.getByText(/Request sent\. Your photos and quotation are available now/)).toBeVisible();
 }
 
 test('Journey 2 — customer submits a manual inventory quotation request', async ({ page }) => {
@@ -65,7 +62,7 @@ test('Journey 3 — customer continues manually after an authorised AI analysis 
     : route.continue());
   await submitPublicRequest(page, `phase07-ai-recovery-${Date.now()}@example.test`, false);
   const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
-  await expect(recognition.getByRole('list', { name: 'Uploaded photos' })).toContainText('sofa.png · ready', { timeout: 120_000 });
+  await expect(recognition.getByRole('list', { name: 'Uploaded photos' })).toContainText(/sofa\.png.*ready/, { timeout: 120_000 });
   await expect(recognition.getByRole('status')).toContainText('continue with the provider’s manual inventory workflow');
   const manualItemForm = recognition.locator('details').filter({ hasText: 'Prefer to add items manually?' });
   await manualItemForm.locator('summary').click();

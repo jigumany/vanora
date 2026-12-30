@@ -9,7 +9,6 @@ use App\Models\QuotationRevision;
 use App\Models\QuoteRequest;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 
 final class CreateQuotationDraft
 {
@@ -19,9 +18,6 @@ final class CreateQuotationDraft
     {
         return DB::transaction(function () use ($request, $actor, $correlationId): Quotation {
             $lockedRequest = QuoteRequest::query()->whereKey($request->getKey())->lockForUpdate()->firstOrFail();
-            if (! $lockedRequest->contact_verified_at && ! $lockedRequest->customer_user_id) {
-                throw ValidationException::withMessages(['quote_request' => 'The customer must verify their contact before a quotation can be created.']);
-            }
             $provider = Organisation::query()->findOrFail($lockedRequest->provider_organisation_id);
             DB::table('quotation_number_sequences')->insertOrIgnore([
                 'provider_organisation_id' => $provider->getKey(), 'next_number' => 1,

@@ -6,10 +6,12 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 
-it('rejects guest retrieval until verified and rejects expired or mismatched credentials', function (): void {
+it('allows private guest retrieval before email verification and rejects expired or mismatched credentials', function (): void {
     $credential = 'x'.str_repeat('q', 63);
     $q = QuoteRequest::factory()->create(['guest_credential_hash' => hash('sha256', $credential), 'guest_expires_at' => now()->addDay()]);
-    $this->withHeader('Authorization', 'Bearer '.$credential)->getJson('/api/v1/guest/quote-requests/'.$q->public_id)->assertNotFound();
+    $this->withHeader('Authorization', 'Bearer '.$credential)->getJson('/api/v1/guest/quote-requests/'.$q->public_id)
+        ->assertOk()->assertJsonPath('data.contact_verified', false);
+    $this->withHeader('Authorization', 'Bearer '.$credential)->getJson('/api/v1/guest/quote-requests/'.$q->public_id.'/images')->assertOk();
     $q->forceFill(['contact_verified_at' => now()])->save();
     $this->withHeader('Authorization', 'Bearer '.str_repeat('z', 64))->getJson('/api/v1/guest/quote-requests/'.$q->public_id)->assertNotFound();
     $this->withHeader('Authorization', 'Bearer '.$credential)->getJson('/api/v1/guest/quote-requests/'.$q->public_id)->assertOk();

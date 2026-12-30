@@ -1,6 +1,6 @@
 # Fictional Preston demonstration tenant
 
-The optional Preston seeders create fictional, clearly labelled development fixtures. They must never be exposed on a live hostname or used as a real quote, rate promise, availability commitment, driver record or customer transaction. The seeders require `local`/`testing`, explicit `VANORA_SEED_OPERATIONAL_DEMO=true`, and configured local `.test` accounts. See [local demo access](local-demo-access.md) for account setup.
+The optional Preston seeders create fictional, clearly labelled development fixtures. They must never be exposed on a live hostname or used as a real quote, rate promise, availability commitment, driver record or customer transaction. The seeders require `local`/`testing`, explicit `VANORA_SEED_OPERATIONAL_DEMO=true`, and configured local `.test` accounts. Keep local account passwords in ignored environment files only.
 
 ```sh
 docker compose exec api php artisan db:seed --class=AccessControlSeeder

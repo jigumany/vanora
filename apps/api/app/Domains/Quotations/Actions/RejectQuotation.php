@@ -23,8 +23,8 @@ final class RejectQuotation
                 if ((int) $request->customer_user_id !== (int) $customer->getKey()) {
                     throw ValidationException::withMessages(['customer' => 'This quotation does not belong to the signed-in customer.']);
                 }
-            } elseif (! $guestAuthorized || $request->contact_verified_at === null) {
-                throw ValidationException::withMessages(['customer' => 'Verified guest contact access is required.']);
+            } elseif (! $guestAuthorized) {
+                throw ValidationException::withMessages(['customer' => 'Private guest request access is required.']);
             }
             if ($locked->latest_revision !== $revisionNumber || $locked->status !== 'issued') {
                 throw ValidationException::withMessages(['quotation' => 'Only the current issued revision can be rejected.']);

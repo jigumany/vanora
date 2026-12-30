@@ -28,6 +28,7 @@ final class QuoteRequestResource extends JsonResource
             'collection_access' => $this->collection_access,
             'delivery_access' => $this->delivery_access,
             'inventory_confirmed' => $this->inventory_confirmed,
+            'contact_verified' => $this->contact_verified_at !== null,
             'items' => $this->items->map(static fn ($item): array => [
                 'id' => $item->public_id, 'name' => $item->snapshot_name, 'code' => $item->snapshot_code,
                 'source' => $item->source, 'snapshot' => $item->snapshot, 'quantity' => $item->quantity,

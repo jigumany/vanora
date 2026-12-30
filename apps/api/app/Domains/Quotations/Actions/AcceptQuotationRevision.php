@@ -27,8 +27,8 @@ final class AcceptQuotationRevision
                 if ((int) $request->customer_user_id !== (int) $customer->getKey() || ! $customer->hasVerifiedEmail()) {
                     throw ValidationException::withMessages(['customer' => 'A verified customer who owns this request must accept it.']);
                 }
-            } elseif (! $guestAuthorized || $request->contact_verified_at === null) {
-                throw ValidationException::withMessages(['customer' => 'Verified guest contact access is required to accept this quotation.']);
+            } elseif (! $guestAuthorized) {
+                throw ValidationException::withMessages(['customer' => 'Private guest request access is required to accept this quotation.']);
             }
             $provider = $locked->provider()->firstOrFail();
             if ($provider->status !== OrganisationStatus::Active

@@ -14,7 +14,7 @@ final class ResolveGuestQuoteRequest
         $credential = $request->bearerToken();
         $quote = QuoteRequest::query()->where('public_id', $request->route('request'))
             ->where('guest_credential_hash', hash('sha256', (string) $credential))
-            ->where('guest_expires_at', '>', now())->whereNotNull('contact_verified_at')->first();
+            ->where('guest_expires_at', '>', now())->first();
         abort_unless($quote !== null, 404);
         $request->attributes->set(QuoteRequest::class, $quote);
 
