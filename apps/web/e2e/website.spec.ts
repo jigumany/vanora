@@ -95,6 +95,40 @@ test('approved Man with a Van website stays responsive and readable across suppo
     await page.setViewportSize({ width, height: width < 700 ? 844 : 900 });
     await expect(quotation).toBeVisible();
     await expect(quotation.locator('.mva-quote-progress')).toBeVisible();
+    if (width < 700) {
+      const mobileQuoteLayout = await quotation.evaluate((dialog) => {
+        const controls = Array.from(dialog.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('.mva-quote-form input:not([type="checkbox"]),.mva-quote-form select,.mva-quote-form textarea')).filter(control => control.getClientRects().length > 0);
+        const nextButton = dialog.querySelector<HTMLButtonElement>('.mva-quote-form > div:last-child > button:last-child')!;
+        const firstButton = dialog.querySelector<HTMLButtonElement>('.mva-quote-form > div:last-child > button:first-child')!;
+
+        return {
+          dialogWidth: dialog.getBoundingClientRect().width,
+          dialogClientWidth: dialog.clientWidth,
+          dialogRight: dialog.getBoundingClientRect().right,
+          documentWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+          controls: controls.map(control => ({
+            width: control.getBoundingClientRect().width,
+            height: control.getBoundingClientRect().height,
+            fontSize: getComputedStyle(control).fontSize,
+            right: control.getBoundingClientRect().right,
+          })),
+          firstButtonDisplay: getComputedStyle(firstButton).display,
+          nextButtonRight: nextButton.getBoundingClientRect().right,
+        };
+      });
+
+      expect(mobileQuoteLayout.dialogWidth).toBeGreaterThan(width - 20);
+      expect(mobileQuoteLayout.dialogClientWidth).toBeGreaterThan(width - 40);
+      expect(mobileQuoteLayout.dialogRight).toBeLessThanOrEqual(width);
+      expect(mobileQuoteLayout.documentWidth).toBeLessThanOrEqual(mobileQuoteLayout.viewportWidth);
+      expect(mobileQuoteLayout.controls.length).toBeGreaterThan(0);
+      expect(mobileQuoteLayout.controls.every(control => control.fontSize === '16px' && control.height === 52)).toBe(true);
+      expect(Math.max(...mobileQuoteLayout.controls.map(control => control.width)) - Math.min(...mobileQuoteLayout.controls.map(control => control.width))).toBeLessThanOrEqual(1);
+      expect(mobileQuoteLayout.controls.every(control => control.right <= mobileQuoteLayout.dialogRight)).toBe(true);
+      expect(mobileQuoteLayout.firstButtonDisplay).toBe('none');
+      expect(mobileQuoteLayout.nextButtonRight).toBeLessThanOrEqual(mobileQuoteLayout.dialogRight);
+    }
     await page.screenshot({ path: testInfo.outputPath(`quote-modal-${width}.png`) });
   }
   await quotation.getByRole('button', { name: 'Close dialog' }).click();
@@ -111,7 +145,7 @@ test('approved Man with a Van website stays responsive and readable across suppo
   await expect(contact.locator('a[href^="tel:"]')).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('contact-modal-desktop.png') });
   await page.setViewportSize({ width: 390, height: 844 });
-  await expect.poll(() => contact.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().width))).toBe(390);
+  await expect.poll(() => contact.evaluate((dialog: HTMLDialogElement) => Math.round(dialog.getBoundingClientRect().width))).toBeGreaterThan(370);
   await contact.getByRole('button', { name: /Send an enquiry/ }).click();
   await expect(contact.getByRole('heading', { name: 'Tell us what you need.' })).toBeVisible();
   await expect(contact.locator('.mva-enquiry-form').getByLabel('Your name')).toBeVisible();

@@ -226,3 +226,15 @@ html:has(.mva-v2-modal[open]){overflow:hidden;scrollbar-gutter:stable}body:has(.
 /* Phone pickers keep the native file input directly tappable; selected photos stack cleanly at narrow widths. */
 .mva-camera-picker{position:relative}.mva-camera-picker input{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;clip:auto!important;overflow:hidden;opacity:0;z-index:1}
 @media(max-width:560px){.mva-local-photo-list{grid-template-columns:minmax(0,1fr)}.mva-local-photo-list li{grid-template-columns:64px minmax(0,1fr);gap:8px}.mva-local-photo-list img{width:64px;height:54px}.mva-local-photo-list li>button,.mva-local-photo-list li>.mva-photo-replace{justify-self:start}}
+
+/* iOS Safari zooms the page when a focused form control is smaller than 16px. */
+@media(max-width:700px){
+  .mva-v2-modal,.mva-v2-panel,.mva-v2-body,.mva-v2-quote-layout,.mva-v2-body>main.mva-quote-wizard,.mva-v2-body .mva-quote-form{box-sizing:border-box;width:100%;min-width:0;max-width:100%}
+  .mva-v2-modal *,.mva-v2-modal *::before,.mva-v2-modal *::after{box-sizing:border-box}
+  .mva-v2-body .mva-quote-form input:not([type="checkbox"]),.mva-v2-body .mva-quote-form select{box-sizing:border-box;width:100%;min-width:0;max-width:100%;height:52px;min-height:52px;font-size:16px}
+  .mva-v2-body .mva-quote-form textarea{box-sizing:border-box;width:100%;min-width:0;max-width:100%;min-height:112px;font-size:16px}
+  .mva-v2-body .mva-quote-form>div:last-child{display:grid;grid-template-columns:minmax(0,.35fr) minmax(0,1fr);align-items:center}
+  .mva-v2-body .mva-quote-form>div:last-child:has(>button:first-child:disabled){grid-template-columns:minmax(0,1fr)}
+  .mva-v2-body .mva-quote-form>div:last-child>button:first-child:disabled{display:none}
+  .mva-v2-body .mva-quote-form>div:last-child>button:last-child{width:100%;min-width:0}
+}
