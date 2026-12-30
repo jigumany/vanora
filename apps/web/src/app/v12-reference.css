@@ -98,8 +98,8 @@ button:disabled *{color:#505064!important}
 .mva-site[data-palette="mva_blue_lime"] .mva-mascot{position:relative;width:106%;max-width:690px}
 .mva-site[data-palette="mva_blue_lime"] #services .mva-card-photo{height:174px;margin:0;border-radius:10px}
 .mva-site[data-palette="mva_blue_lime"] .mva-steps article{border-top:1px solid #dedee8;padding:20px 0 0}
-.mva-site[data-palette="mva_blue_lime"] .mva-steps article>b{background:#1800ff;color:#fff;width:44px;height:44px;border-radius:11px}
-.mva-site[data-palette="mva_blue_lime"] .mva-steps article:nth-child(2)>b{background:#ccff00;color:#101035}
+.mva-site[data-palette="mva_blue_lime"] .mva-steps article>b{background:#1800ff;color:#fff!important;width:44px;height:44px;border-radius:11px}
+.mva-site[data-palette="mva_blue_lime"] .mva-steps article:nth-child(2)>b{background:#ccff00;color:#101035!important}
 @media(max-width:700px){.mva-site[data-palette="mva_blue_lime"] .mva-wrap{width:91%}.mva-site[data-palette="mva_blue_lime"] .mva-mascot{width:100%}.mva-site[data-palette="mva_blue_lime"] #services .mva-card-photo{height:118px}}
 .mva-site[data-palette="mva_blue_lime"]{--mva-blue:#1800ff;--mva-lime:#ccff00;--mva-ink:#101035;--mva-muted:#424258;--mva-line:#dedee8;color-scheme:only light}
 /* Final V12 overrides must win over the legacy template selectors. */
