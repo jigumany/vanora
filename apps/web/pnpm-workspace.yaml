@@ -2,3 +2,6 @@ packages: []
 
 onlyBuiltDependencies:
   - sharp
+
+overrides:
+  js-yaml: 4.3.3
