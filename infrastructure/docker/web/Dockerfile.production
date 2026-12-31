@@ -7,7 +7,7 @@ ENV npm_config_fetch_retries=5
 ENV npm_config_fetch_timeout=120000
 RUN --mount=type=cache,id=vanora-corepack,target=/root/.cache/node/corepack,sharing=locked \
     corepack enable && corepack prepare pnpm@10.24.0 --activate
-COPY apps/web/package.json apps/web/pnpm-lock.yaml ./
+COPY apps/web/package.json apps/web/pnpm-lock.yaml apps/web/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=vanora-pnpm-store,target=/pnpm/store,sharing=locked \
     pnpm install --frozen-lockfile --store-dir=/pnpm/store --fetch-retries=5 --fetch-timeout=120000 --network-concurrency=4 --prefer-offline
 COPY apps/web/ ./
