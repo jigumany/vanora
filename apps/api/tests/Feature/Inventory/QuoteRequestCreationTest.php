@@ -1,6 +1,8 @@
 <?php
 
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Outbox\DeliverOutboxEvent;
+use App\Mail\PublicContactEnquiryMail;
 use App\Mail\QuoteRequestVerificationMail;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
@@ -85,8 +87,8 @@ it('keeps a website-originated quote as a verified guest request even with an un
     $event = DB::table('outbox_events')->where('event_type', 'website.quote-request.created.v1')->where('aggregate_id', $request->public_id)->firstOrFail();
     expect($event->payload)->not->toContain($response->json('guest_access_credential'));
     DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
-    app(\App\Domains\Outbox\DeliverOutboxEvent::class)->handle($event->id, 1);
-    Mail::assertSent(\App\Mail\PublicContactEnquiryMail::class, fn (\App\Mail\PublicContactEnquiryMail $mail): bool => $mail->hasTo('notifications@example.test')
+    app(DeliverOutboxEvent::class)->handle($event->id, 1);
+    Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo('notifications@example.test')
         && str_contains($mail->enquiry['subject'], $request->public_id));
 });
 
