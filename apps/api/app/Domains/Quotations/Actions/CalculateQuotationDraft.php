@@ -6,6 +6,7 @@ use App\Domains\Capacity\AssessLabour;
 use App\Domains\Capacity\InventoryTotals;
 use App\Domains\Capacity\RecommendVehicles;
 use App\Domains\Pricing\CalculatePrice;
+use App\Domains\Pricing\FixedPriceRoadDistancePolicy;
 use App\Domains\Pricing\ResolveRateCardVersion;
 use App\Domains\Quotations\QuoteRequestFingerprint;
 use App\Domains\Routing\CalculateAndStoreRoute;
@@ -29,6 +30,7 @@ final class CalculateQuotationDraft
         private readonly CalculateAndStoreRoute $routes,
         private readonly ResolveRateCardVersion $resolveRateCard,
         private readonly CalculatePrice $calculator,
+        private readonly FixedPriceRoadDistancePolicy $roadDistancePolicy,
         private readonly QuoteRequestFingerprint $fingerprint,
     ) {}
 
@@ -122,7 +124,15 @@ final class CalculateQuotationDraft
                 $rateVersion = $this->resolveRateCard->handle($quotation->provider_organisation_id, $service->getKey(), $chosen->vehicle_type_id, $effectiveAt);
                 $needsDistance = in_array($rateVersion->strategy, ['distance', 'hybrid'], true);
                 $needsTime = in_array($rateVersion->strategy, ['hourly', 'hybrid'], true);
-                if (($needsDistance && ! $route?->distance_metres) || ($needsTime && ! $route?->duration_seconds)) {
+                $fixedDistanceLimit = (int) ($rateVersion->components['fixed_max_distance_metres'] ?? 0);
+                if ($needsTime) {
+                    // Routing duration is driving time, not chargeable removal labour time.
+                    $reasons[] = 'SERVICE_DURATION_REQUIRES_PROVIDER_REVIEW';
+                }
+                $distanceReviewReason = $this->roadDistancePolicy->reviewReason($rateVersion->strategy, $fixedDistanceLimit, $route?->distance_metres);
+                if ($distanceReviewReason !== null) {
+                    $reasons[] = $distanceReviewReason;
+                } elseif ($needsDistance && ! $route?->distance_metres) {
                     $reasons[] = 'ROUTE_ESTIMATE_UNAVAILABLE';
                 } else {
                     $collectionAccess = $request->collection_access;
@@ -142,6 +152,10 @@ final class CalculateQuotationDraft
                         'weekend' => $preferredLocalDate !== null && $preferredLocalDate->isWeekend(),
                         'out_of_hours' => $this->isOutOfHours($request->preferred_time_window),
                         'rate_card_version_id' => $rateVersion->getKey(),
+                        'eligible_standard_item_count' => array_sum(array_map(
+                            static fn (array $item): int => ($item['source'] ?? null) === 'standard' ? (int) ($item['quantity'] ?? 0) : 0,
+                            $items,
+                        )),
                         'assumptions' => [...$totals['uncertainty_indicators'], 'Resource availability and reservations are not checked in Phase 04.'],
                         'manual_review_reasons' => $reasons,
                     ];

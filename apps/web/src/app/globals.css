@@ -68,7 +68,7 @@ body { margin: 0; background: #f6f7f9; color: #17202b; font-family: Arial, Helve
 .mva-steps h3{font-size:22px;margin:18px 0 8px;letter-spacing:-.7px}.mva-steps p{font-size:14px}
 .mva-site .mva-reviews{background:#eeeaff}.mva-review-grid{gap:65px}.mva-review-card{box-shadow:0 8px 0 #d5d0ff}
 .mva-coverage-card{box-shadow:none}.mva-faq{background:transparent}
-.mva-footer{background:var(--mva-blue);padding:58px 0 25px}.mva-footer-grid{grid-template-columns:1.5fr 1fr 1fr;gap:40px}
+.mva-footer{background:var(--mva-blue);padding:58px 0 25px}.mva-footer-grid{grid-template-columns:1.5fr 1fr 1fr 1fr;gap:40px}
 .mva-footer-grid a:not(.mva-wordmark){font-size:14px;margin:12px 0}.mva-footer-bottom{font-size:12px;letter-spacing:0;margin-top:35px;padding-top:18px}
 @media(max-width:1000px){.mva-links{gap:13px}.mva-nav{gap:15px}.mva-hero-grid{min-height:550px;gap:12px}.mva-hero h1{font-size:clamp(60px,8.5vw,92px)}.mva-service-grid{grid-template-columns:repeat(2,1fr)}.mva-availability-grid,.mva-coverage-grid{gap:35px}.mva-nav-actions .mva-button-white{display:none}}
 @media(max-width:700px){.mva-wrap{width:91%}.mva-nav{height:68px;padding:0 18px;gap:8px}.mva-wordmark{font-size:21px}.mva-wordmark small{font-size:7px}.mva-links{display:none}.mva-hero-grid{display:flex;flex-direction:column;align-items:stretch;min-height:0;padding:30px 0 42px;gap:0}.mva-hero-copy{display:contents}.mva-hero .mva-kicker{order:0}.mva-hero h1{order:1;font-size:clamp(59px,12vw,84px);letter-spacing:-.065em;line-height:.94;margin:15px 0 0}.mva-mascot-wrap{order:2;width:84%;max-width:350px;margin:3px auto 0}.mva-mascot{width:100%}.mva-spark-one{font-size:30px;top:5%;right:5%}.mva-spark-two{font-size:20px;bottom:2%;left:5%}.mva-mascot-caption{display:none}.mva-lead{order:3;font-size:15px;margin:8px 0 18px}.mva-quick-quote{order:4;max-width:none;padding:15px}.mva-quick-quote h2{font-size:18px}.mva-trust{order:5;font-size:11px;gap:10px;margin-top:18px}.mva-marquee{padding:13px 0;font-size:11px}.mva-site section.mva-section,.mva-site section.mva-reviews,.mva-site section.mva-coverage,.mva-site section.mva-faq{padding:52px 0}.mva-section-head{display:block}.mva-section-head>p{margin-top:16px}.mva-site h2{font-size:46px;margin:15px 0}.mva-service-grid{gap:10px}.mva-service-card{padding:12px}.mva-service-icon,.mva-card-photo{height:105px}.mva-service-card h3{font-size:17px}.mva-service-card p{font-size:12px}.mva-fleet-grid{grid-template-columns:1fr;gap:14px}.mva-fleet-card{display:grid;grid-template-columns:.85fr 1fr}.mva-fleet-photo{height:100%;min-height:155px}.mva-fleet-copy{padding:16px}.mva-fleet-copy h3{font-size:16px}.mva-fleet-copy p{font-size:12px}.mva-availability{padding:52px 0}.mva-availability-grid,.mva-coverage-grid,.mva-review-grid,.mva-faq-grid{grid-template-columns:1fr;gap:26px}.mva-steps{grid-template-columns:1fr;gap:12px}.mva-steps article{display:grid;grid-template-columns:48px 1fr;column-gap:16px;padding-top:14px}.mva-steps h3{margin:0}.mva-steps p{grid-column:2;margin:3px 0 12px}.mva-footer-grid{grid-template-columns:1fr;gap:20px}.mva-footer-bottom{display:block;line-height:2;padding-bottom:56px}.mva-mobile-bar{display:flex}}
@@ -152,11 +152,20 @@ body { margin: 0; background: #f6f7f9; color: #17202b; font-family: Arial, Helve
 .mva-availability-form{display:grid;grid-template-columns:1fr;gap:0;margin:14px 0 0}
 .mva-availability-dates,.mva-availability-windows{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0 0 12px}
 .mva-slot-choice{min-width:0;min-height:46px;padding:9px 8px;border:1px solid #dedee8;border-radius:9px;background:#f6f6fa;color:#101035;font-size:13px;font-weight:750;line-height:1.25}
+.mva-slot-choice small{display:block;margin-top:3px;color:#505064;font-size:10px;font-weight:650}
+.mva-slot-choice:disabled{opacity:.52;cursor:not-allowed}
+.mva-slot-choice:focus-visible,.mva-availability-paging button:focus-visible{outline:3px solid #f19b00;outline-offset:2px}
 .mva-slot-choice.active{border-color:#1800ff;background:#ccff00;color:#101035}
+.mva-slot-choice.active small{color:#101035}
 .mva-availability-label{margin:0 0 8px;font-size:12px;font-weight:800}
 .mva-availability-form>button{width:100%;margin:12px 0 0}
 .mva-slot-card .mva-availability-hint{margin:0;color:#646477;font-size:12px}
 .mva-availability-status{margin:12px 0 8px}
+.mva-availability-paging{display:flex;justify-content:space-between;gap:10px;margin-top:2px}
+.mva-availability-paging button{min-height:38px;padding:7px 12px;border:1px solid #c9c7db;border-radius:8px;background:#fff;color:#101035;font:inherit;font-size:12px;font-weight:750;cursor:pointer}
+.mva-availability-paging button:disabled{opacity:.48;cursor:not-allowed}
+.mva-footer-hours{margin:10px 0 6px;padding:0;list-style:none;color:#dddde8;font-size:12px;line-height:1.65}
+.mva-info-fleet-card>img,.mva-info-fleet-photo{display:block;width:min(100%,560px);height:auto;max-height:320px;object-fit:cover;border-radius:12px;margin:12px 0}
 @media(max-width:680px){.mva-quote-modal-head{min-height:64px;padding:12px 16px}.mva-availability-dates,.mva-availability-windows{gap:6px}.mva-slot-choice{font-size:11px;padding:8px 4px}}
 .mva-quote-modal{width:min(790px,calc(100vw - 32px));max-height:min(90dvh,900px);border-radius:18px}
 .mva-quote-modal-panel{max-height:min(90dvh,900px)}

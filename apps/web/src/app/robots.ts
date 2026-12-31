@@ -10,5 +10,5 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
   const site = await resolvePublicWebsite(hostname);
   if (!site || site.preview) return { rules: { userAgent: '*', disallow: '/' } };
   const base = process.env.NODE_ENV === 'production' ? `https://${site.primary_hostname}` : `http://${site.hostname}`;
-  return { rules: { userAgent: '*', allow: '/', disallow: ['/app', '/bookings', '/quote/access', '/login', '/register', '/driver', '/platform', '/api'] }, sitemap: new URL('/sitemap.xml', base).toString() };
+  return { rules: { userAgent: '*', allow: '/', disallow: ['/app', '/bookings', '/quote', '/quote/access', '/login', '/register', '/driver', '/platform', '/api'] }, sitemap: new URL('/sitemap.xml', base).toString() };
 }

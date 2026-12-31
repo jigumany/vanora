@@ -72,6 +72,7 @@ it('links a matching authenticated customer when using the direct customer API',
 });
 
 it('keeps a website-originated quote as a verified guest request even with an unrelated signed-in session', function (): void {
+    $this->provider->forceFill(['contact_email' => 'provider-alerts@example.test'])->save();
     DB::table('organisation_website_settings')->insert(['organisation_id' => $this->provider->getKey(), 'brand_name' => 'Request Provider', 'contact_email' => 'notifications@example.test',
         'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
     config(['websites.preview_hosts' => ['request-provider.localhost' => $this->provider->public_id]]);
@@ -88,7 +89,7 @@ it('keeps a website-originated quote as a verified guest request even with an un
     expect($event->payload)->not->toContain($response->json('guest_access_credential'));
     DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
     app(DeliverOutboxEvent::class)->handle($event->id, 1);
-    Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo('notifications@example.test')
+    Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo('provider-alerts@example.test')
         && str_contains($mail->enquiry['subject'], $request->public_id));
 });
 

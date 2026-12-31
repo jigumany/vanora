@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Websites;
 
 use App\Domains\Availability\CheckAvailability;
+use App\Domains\Availability\ListPublicCollectionCandidates;
 use App\Domains\Websites\ResolvePublicWebsiteHost;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
@@ -11,6 +12,18 @@ use Illuminate\Support\Facades\DB;
 
 final class PublicWebsiteAvailabilityController
 {
+    public function candidates(Request $request, string $hostname, ResolvePublicWebsiteHost $hosts, ListPublicCollectionCandidates $candidates): JsonResponse
+    {
+        $domain = $hosts->handle($hostname);
+        $data = $request->validate([
+            'transport_service_id' => ['nullable', 'string', 'size:26'],
+            'from_date' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+        $result = $candidates->handle((int) $domain->organisation_id, $data['transport_service_id'] ?? null, $data['from_date'] ?? null);
+
+        return response()->json(['data' => $result])->header('Cache-Control', 'private, no-store');
+    }
+
     public function check(Request $request, string $hostname, CheckAvailability $availability): JsonResponse
     {
         $domain = app(ResolvePublicWebsiteHost::class)->handle($hostname);

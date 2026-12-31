@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\Pricing\CalculatePrice;
+use App\Domains\Pricing\FixedPriceRoadDistancePolicy;
 
 function pricingCard(string $strategy, array $components = [], array $tax = ['mode' => 'none']): array
 {
@@ -12,6 +13,22 @@ it('calculates fixed price with integer amounts', function (): void {
     expect($result->subtotalMinor)->toBe(4000)->and($result->totalMinor)->toBe(4000)->and(count($result->lines))->toBe(2);
 });
 
+it('prices the approved 45 pound first item and 15 pound each additional eligible standard item', function (): void {
+    $rate = pricingCard('fixed', ['base_charge_minor' => 4500, 'additional_item_charge_minor' => 1500]);
+    $calculator = new CalculatePrice;
+    expect($calculator->handle($rate, ['eligible_standard_item_count' => 1])->totalMinor)->toBe(4500)
+        ->and($calculator->handle($rate, ['eligible_standard_item_count' => 2])->totalMinor)->toBe(6000)
+        ->and($calculator->handle($rate, ['eligible_standard_item_count' => 3])->totalMinor)->toBe(7500);
+});
+
+it('applies the 10 mile fixed-price road limit without changing geographic coverage rules', function (): void {
+    $policy = new FixedPriceRoadDistancePolicy;
+    expect($policy->reviewReason('fixed', 16093, 16093))->toBeNull()
+        ->and($policy->reviewReason('fixed', 16093, 16094))->toBe('FIXED_PRICE_DISTANCE_LIMIT_EXCEEDED')
+        ->and($policy->reviewReason('fixed', 16093, null))->toBe('ROUTE_ESTIMATE_UNAVAILABLE')
+        ->and($policy->reviewReason('distance', 16093, 20000))->toBeNull();
+});
+
 it('charges exact metres and rounds half up to a penny', function (): void {
     $result = (new CalculatePrice)->handle(pricingCard('distance', ['base_charge_minor' => 1000, 'included_distance_metres' => 500, 'distance_rate_minor_per_km' => 1501]), ['distance_metres' => 1500]);
     expect($result->totalMinor)->toBe(2501)->and($result->lines[1]['net_minor'])->toBe(1501)
@@ -21,6 +38,17 @@ it('charges exact metres and rounds half up to a penny', function (): void {
 it('applies hourly minimum duration and loading time', function (): void {
     $result = (new CalculatePrice)->handle(pricingCard('hourly', ['base_charge_minor' => 500, 'hourly_rate_minor' => 3600, 'minimum_duration_minutes' => 60]), ['duration_seconds' => 1800, 'loading_duration_seconds' => 900]);
     expect($result->totalMinor)->toBe(4100)->and($result->lines[1]['metadata']['minimum_seconds'])->toBe(3600);
+});
+
+it('applies the approved 120 pound minimum to an hourly job', function (): void {
+    $rate = pricingCard('hourly', ['hourly_rate_minor' => 6000, 'minimum_duration_minutes' => 0]);
+    $rate['minimum_charge_minor'] = 12000;
+
+    $result = (new CalculatePrice)->handle($rate, ['duration_seconds' => 3600]);
+
+    expect($result->totalMinor)->toBe(12000)
+        ->and($result->minimumAdjustmentMinor)->toBe(6000)
+        ->and(array_column($result->lines, 'code'))->toContain('time', 'minimum_charge');
 });
 
 it('combines explicit hybrid components, access and surcharges', function (): void {

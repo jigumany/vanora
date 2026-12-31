@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Geography;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
 use App\Domains\Geography\CoverageCheck;
+use App\Domains\Geography\PostcodeGeocoder;
 use App\Domains\Websites\InvalidateWebsiteCache;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Geography\CoverageRequest;
@@ -47,7 +48,7 @@ class ServiceAreaController extends Controller
         return $this->save($request, $audit, $websiteCache, $area);
     }
 
-    public function check(CoverageRequest $request, CoverageCheck $coverage)
+    public function check(CoverageRequest $request, CoverageCheck $coverage, PostcodeGeocoder $geocoder)
     {
         $context = $request->attributes->get(TenantContext::class);
         Gate::authorize('viewAny', [ServiceArea::class, $context]);
@@ -56,6 +57,17 @@ class ServiceAreaController extends Controller
             ->where('public_id', $data['service_id'])->with('transportService')->firstOrFail();
         if (! $service->is_enabled || ! $service->transportService->is_active) {
             return response()->json(['eligible' => false, 'collection_covered' => false, 'delivery_covered' => false, 'reasons' => ['service_disabled']]);
+        }
+
+        foreach (['collection', 'delivery'] as $point) {
+            $hasLongitude = isset($data[$point]['longitude']);
+            $hasLatitude = isset($data[$point]['latitude']);
+            if ($hasLongitude !== $hasLatitude) {
+                throw ValidationException::withMessages([$point => 'Coordinates must be supplied as a pair.']);
+            }
+            if (! $hasLongitude) {
+                $data[$point] = [...$data[$point], ...$geocoder->locate($data[$point]['postcode'])];
+            }
         }
 
         return response()->json($coverage->forOrganisation($context->organisation->getKey(), $data['collection'], $data['delivery']));

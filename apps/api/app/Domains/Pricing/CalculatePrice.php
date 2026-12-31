@@ -36,6 +36,13 @@ final class CalculatePrice
         };
         $add('base_service', 'Base service charge', $this->component($components, 'base_charge_minor'));
         $add('vehicle', 'Vehicle charge', $this->component($components, 'vehicle_charge_minor'));
+        if ($strategy === 'fixed' && array_key_exists('additional_item_charge_minor', $components)) {
+            $eligibleItems = $this->nonNegative($inputs['eligible_standard_item_count'] ?? 0, 'eligible_standard_item_count');
+            $additionalItems = max(0, $eligibleItems - 1);
+            $itemRate = $this->component($components, 'additional_item_charge_minor');
+            $add('additional_standard_items', 'Additional standard items', $this->multiply($additionalItems, $itemRate),
+                'item', (string) $additionalItems, $itemRate, ['eligible_standard_item_count' => $eligibleItems]);
+        }
         if (in_array($strategy, ['distance', 'hybrid'], true)) {
             $distance = $this->nonNegative($inputs['distance_metres'] ?? null, 'distance_metres');
             $included = $this->component($components, 'included_distance_metres');

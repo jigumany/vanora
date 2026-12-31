@@ -38,6 +38,7 @@ return [
     'mapbox' => [
         'access_token' => env('MAPBOX_ACCESS_TOKEN'),
         'directions_url' => env('MAPBOX_DIRECTIONS_URL', 'https://api.mapbox.com/directions/v5/mapbox/driving'),
+        'geocoding_url' => env('MAPBOX_GEOCODING_URL', 'https://api.mapbox.com/search/geocode/v6/forward'),
     ],
 
 ];

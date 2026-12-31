@@ -1,6 +1,6 @@
 # Phase 04 requirements traceability
 
-Status: COMPLETE — guest quote access and booking-time email verification were reverified on 2026-12-30. Phase 03 closed at `b62e300`. This is not production deployment approval.
+Status: Implementation and isolated acceptance passed on 2027-01-01. Production launch remains gated on live routing/geocoding configuration, driver acceptance/authorisation, and post-deployment notification verification. This ledger is not a claim that production instant estimates or confirmed slots are currently available.
 
 This ledger is the execution queue and acceptance record. Requirements may only be marked verified after their implementation and evidence pass. Production MFA/recovery, malware scanning, and live routing credentials remain governed by the existing launch restrictions; deterministic routing fixtures are required for local acceptance.
 
@@ -19,6 +19,13 @@ This ledger is the execution queue and acceptance record. Requirements may only 
 | P04-PRICE | Fixed, distance, hourly and hybrid deterministic strategies; itemised line calculation; integer minor units; explicit rounding and tax; configurable components/minimums | `CalculatePrice`, `PricingResult`, rate card requests | Isolated workflow: Pest 144 passed (789 assertions) | Verified |
 | P04-OVR | Permissioned manual review/adjustments with reason, audit and exact recalculation | `ApplyManualPricingAdjustment`, `RecordManualQuotationPrice`, `ResolveQuotationReview` | Isolated workflow: Pest 144 passed (789 assertions); browser manual review price submission returned 200 and issue/accept path passed | Verified |
 | P04-QUOTE | Estimated/fixed/manual quotes, issuance/revisions, exact commercial snapshots, validity, supersession, withdrawal and authoritative expiry | `app/Domains/Quotations`, migrations, expiry command | Isolated workflow: Pest 144 passed (789 assertions); Phase 04 browser lifecycle passed including manual issue | Verified |
+| P04-RULE | Tenant-configurable, immutable pricing versions for £45 first eligible item, £15 additional eligible items, 10-mile fixed-price road limit, £60 hourly rate and £120 minimum; preserve existing cards and separate road limit from coverage radius | `Pricing/RateCardRequest`, `CalculatePrice`, `FixedPriceRoadDistancePolicy`, pricing workspace | Full isolated workflow: 238 backend tests passed; pricing tests cover £45/£60/£75, hourly minimum and safe unavailable-routing/resource cases | Locally verified; production cards remain unchanged and require live API verification after release |
+| P04-EST | Stateless, non-binding customer estimate through the branded modal; route and coverage gates, active vehicle fit, no driver reservation, no booking or persisted quotation, safe fallbacks for provider/routing failures | `CalculatePublicQuoteEstimate`, public estimate controller, `GuestQuoteWizard` | Full isolated workflow: 238 backend tests; Playwright Journey 3 and branded estimate journey passed | Locally verified; production road routing is blocked until `MAPBOX_ACCESS_TOKEN` is configured |
+| P04-GEO | Derive saved depot coordinates from a validated postcode and geocode CRM coverage checks without manual coordinate entry; preserve tenant permissions and distinguish stored from ephemeral geocoding | `PostcodeGeocoder`, `MapboxPostcodeGeocoder`, `DepotController`, `ServiceAreaController`, operations workspace | Full isolated workflow: geocoder and permission/validation feature tests passed; Larastan and Pint passed | Locally verified; production geocoding remains unavailable while routing token is unset |
+| P04-AVAIL | Public candidate dates/windows come from tenant-local operating schedules, service notice/advance rules, verified driver/vehicle pairs, reservations and exceptions; clearly separate preferred, provisional and available windows; preserve selected candidate into quote modal | `Availability/ListPublicCollectionCandidates`, public availability endpoint, `PublicAvailability` | Full isolated workflow: candidate API tests and Playwright selected-candidate-to-quote journey passed | Locally verified; production estimates may remain non-binding, but confirmed slots require the invited driver to accept and complete authorisation |
+| P04-WEB | Public fleet only exposes active capacity-verified website-visible categories with service applicability and operator-authored guidance; show approved photos and customer-facing capacity guidance without registrations or compliance records | `WebsiteController::present`, public fleet page, approved media | Full isolated workflow: public fleet regression, website host resolution and responsive website Playwright checks passed | Locally verified; deployed `/fleet` and tenant API response still require live post-release verification |
+| P04-SEO | Canonical public service/location pages appear once in sitemap; no redirected contact route, private CRM routes, or unsupported doorway claims; tenant-specific metadata and robots directives | `apps/web/src/app/sitemap.ts`, `robots.ts`, public route metadata | Full isolated workflow: generated app build and route checks passed | Locally verified; production sitemap and robots URLs still require live post-release fetch |
+| P04-LAUNCH | Customer contact, mail, quote/booking notification, production queue, scheduled jobs, routing, media scan, TLS, backup and monitoring readiness verified with controlled data | Existing public contact, quote, mail, queue and operations integrations | Production inspection found 16 failed outbox rows: 12 informational inventory events and 4 website enquiry/quote notification renders; template and relay regressions are covered by new tests | Blocked pending deployment, routing token, owner notification update to `mtibayi@gmail.com`, safe replay of the 16 provider-directed events, driver acceptance/authorisation, and post-release queue/email/API checks |
 | P04-ACCEPT | Fixed issued revision acceptance only; customer ownership or private guest credential; email verification before guest booking; idempotent concurrency-safe acceptance and outbox contract; no booking/payment | `AcceptQuotationRevision`, booking creation and acceptance constraints | `phase08-acceptance-20261230-140419.log`: backend regression suite and Phase 04 browser lifecycle passed, including booking-time email verification | Verified |
 | P04-SEC | Strict provider/customer data ownership, tenant query scope, public IDs not credentials, independent permissions, no private rate leakage, token-safe logging/referrers | Middleware, policies, strict requests, tenant-scoped actions and safe resources | Isolated workflow: Pest 144 passed (789 assertions); Phase 02 tenant-security and Phase 03 tenant-isolation browser regressions passed | Verified |
 | P04-API | Versioned REST endpoints, Form Requests, Resources, filtering/pagination, conflict semantics, throttles and complete OpenAPI | Routes, controllers, resources and `docs/api/openapi.yaml` | Isolated workflow: Pest 144 passed (789 assertions); API schema checks passed | Verified |
@@ -32,7 +39,7 @@ This ledger is the execution queue and acceptance record. Requirements may only 
 | P04-PERF | Bounded paginated queries, composite ownership constraints/indexes, cached catalogue, responsive query counts | Migrations, pagination, catalogue cache and bounded seeds | Isolated workflow: Pest 144 passed (789 assertions), including index/constraint and bounded query assertions | Verified |
 | P04-REG | Preserve Phase 01–03 behavior and all launch lockouts; isolated tests; no destructive development DB reset | Docker Compose, isolated runner and existing MFA/malware/routing guards | Full isolated workflow passed: Phase 01 identity, Phase 03 operations/tenant isolation, Phase 02 organisation security, Phase 04 quote lifecycle; `vanora` preserved | Verified |
 
-## Final verification record
+## Previous verification record (does not cover reopened work)
 
 Command: `./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-linux -UseInstalledChrome` (PowerShell; completed with exit code 0). The runner performed isolated migrations/seeding and restored normal application services.
 
@@ -46,7 +53,21 @@ Command: `./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-lin
 - Playwright: 4 suites passed, including Phase 01 identity/CSRF, Phase 03 operations and tenant isolation, Phase 02 organisation security, and Phase 04 provider/guest quotation lifecycle.
 - `git diff --check`: clean. No production database reset or volume removal was used.
 
-All mandatory local acceptance rows are verified. Live routing provider credentials are unavailable and remain a production integration blocker; deterministic fixture behavior and safe fallback behavior passed. Production platform lockout remains in effect pending real per-session MFA/recovery. No Phase 05 behavior was started. Do not push.
+## Latest isolated verification record
+
+Command: `./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-linux` (PowerShell; completed with exit code 0). The runner used isolated verification databases and restored normal application services.
+
+- Backend Pest: 238 passed, 1,389 assertions.
+- Pint: 487 files passed; Larastan: no errors; Composer audit: no advisories.
+- Frontend TypeScript, ESLint and Vitest passed; 14 tests in 6 files. ESLint reports two existing warnings in `apps/web/src/lib/browser-api.ts` for `window.location.assign()`.
+- Next.js production build passed.
+- Playwright: 13 passed, including customer estimate, route selection and public website responsive journeys.
+- Security/MFA/media/tenant suite: 64 passed, 429 assertions.
+- Production API and web images built; isolated encrypted restore passed (51 migrations, 105 synthetic organisations, 20,016 synthetic audit events, 159 foreign keys and private media fixture).
+- Frontend package install reports six advisories (2 low, 4 moderate); this is not a failing check.
+- Production failed outbox diagnostics were inspected by event type and exception class only. No customer payloads were read and no rows were retried in this verification run.
+
+The run verifies local behavior, not external production integrations. Live Mapbox routing/geocoding is blocked because `MAPBOX_ACCESS_TOKEN` is unset. The production driver invitation remains pending, so an estimate is distinct from an operationally confirmed time. Production mail delivery and the failed outbox recovery still require post-release verification. Production platform lockout remains in effect pending real per-session MFA/recovery. No Phase 05 behavior was started.
 
 ## Phase boundary
 

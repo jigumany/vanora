@@ -72,7 +72,7 @@ test('approved Man with a Van website stays responsive and readable across suppo
   await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.goto(`${websiteUrl}/areas`);
-  await expect(page.getByRole('heading', { name: 'Configured service areas' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Areas we serve' })).toBeVisible();
   await expect(page.getByText('Preston', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Area details →' }).click();
   await expect(page.getByRole('heading', { name: 'Man with a van in Preston' })).toBeVisible();
@@ -207,6 +207,27 @@ test('approved Man with a Van website stays responsive and readable across suppo
   await page.screenshot({ path: testInfo.outputPath('phase-07-mobile-dark-preference.png'), fullPage: true });
   await page.keyboard.press('Tab');
   expect(await page.evaluate(() => getComputedStyle(document.activeElement!).outlineStyle)).not.toBe('none');
+});
+
+test('homepage availability passes the selected server candidate into the quote modal', async ({ page }) => {
+  expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
+  await page.route('**/availability/candidates?**', route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
+    timezone: 'Europe/London', first_candidate_date: '2099-06-03', last_candidate_date: '2099-06-17',
+    from_date: '2099-06-03', through_date: '2099-06-16', days: [{ date: '2099-06-03', windows: [
+      { starts_at: '2099-06-03T07:00:00+00:00', ends_at: '2099-06-03T11:00:00+00:00', label: '08:00–12:00', status: 'provisional' },
+    ] }],
+  } }) }));
+
+  await page.goto('http://mva.localhost:3000');
+  const availability = page.locator('.mva-slot-card');
+  await expect(availability.getByRole('button', { name: /3 Jun.*Provisional/ })).toBeVisible();
+  await expect(availability.getByRole('button', { name: /08:00–12:00.*Provisional/ })).toHaveAttribute('aria-pressed', 'true');
+  await availability.getByRole('button', { name: /Use this preferred window/ }).click();
+  const quotation = page.getByRole('dialog', { name: 'Your quotation' });
+  await expect(quotation).toBeVisible();
+  await expect(quotation.getByText('2099-06-03', { exact: true })).toBeVisible();
+  await expect(quotation.getByText('08:00–12:00', { exact: true })).toBeVisible();
+  await expect(quotation.getByText(/provisional window based on organisation hours/)).toBeVisible();
 });
 
 test('Journey 7 — public website host resolution keeps tenant branding and content isolated', async ({ page }) => {

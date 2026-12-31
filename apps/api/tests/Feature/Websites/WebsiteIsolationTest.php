@@ -93,8 +93,36 @@ it('stores a public contact enquiry for the resolved tenant and emails its activ
     app(DeliverOutboxEvent::class)->handle($event->id, 1);
 
     Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo($owner->email)
-        && $mail->enquiry['email'] === 'customer@example.test');
+        && $mail->enquiry['email'] === 'customer@example.test'
+        && str_contains($mail->render(), 'New website enquiry for Contact Preview'));
     expect(DB::table('outbox_events')->where('id', $event->id)->value('status'))->toBe('processed');
+});
+
+it('consumes persisted inventory lifecycle events without attempting email delivery', function (): void {
+    Mail::fake();
+    [, $organisation] = activeWebsiteOrganisation('Inventory Event Preview', 'inventory-event-preview');
+
+    foreach ([
+        ['inventory.analysis.completed.v1', 'inventory_analysis', ['analysis_id' => (string) Str::ulid(), 'status' => 'completed', 'suggestion_count' => 1]],
+        ['inventory.confirmed.v1', 'quote_request', ['quote_request_id' => (string) Str::ulid(), 'inventory_confirmed' => true,
+            'item_count' => 1, 'actor_type' => 'customer']],
+    ] as [$type, $aggregateType, $payload]) {
+        $eventId = (string) Str::ulid();
+        DB::table('outbox_events')->insert([
+            'id' => $eventId, 'event_type' => $type, 'aggregate_type' => $aggregateType,
+            'aggregate_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(),
+            'payload_version' => 1, 'payload' => json_encode($payload, JSON_THROW_ON_ERROR),
+            'status' => 'processing', 'available_at' => now(), 'attempts' => 1,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        app(DeliverOutboxEvent::class)->handle($eventId, 1);
+
+        $result = DB::table('outbox_events')->where('id', $eventId)->first(['status', 'last_error']);
+        expect($result->status)->toBe('processed', $type.' outbox failure: '.($result->last_error ?? 'no diagnostic stored'));
+    }
+
+    Mail::assertSentCount(0);
 });
 
 it('accepts a phone-only public contact enquiry when the customer has no email address', function (): void {
@@ -196,6 +224,28 @@ it('publishes only verified tenant vehicles with operator-authored fleet guidanc
         ->assertJsonPath('data.fleet.0.capacity_label', 'Up to a small flat move, subject to item and access checks')
         ->assertJsonPath('data.fleet.0.equipment.0', 'Furniture blankets')
         ->assertJsonMissing(['registration_number' => 'PRIVATE123']);
+});
+
+it('publishes a verified vehicle category when services use the unrestricted vehicle mapping', function (): void {
+    [, $organisation] = activeWebsiteOrganisation('Unrestricted Fleet Website', 'unrestricted-fleet-website');
+    $service = TransportService::factory()->create();
+    $vehicleType = VehicleType::factory()->create(['name' => 'Luton van with tail lift']);
+    OrganisationService::query()->forceCreate(['organisation_id' => $organisation->getKey(),
+        'transport_service_id' => $service->getKey(), 'is_enabled' => true, 'website_visible' => true]);
+    DB::table('vehicles')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(), 'depot_id' => null,
+        'vehicle_type_id' => $vehicleType->getKey(), 'registration_number' => 'PRIVATE456', 'internal_length_mm' => 4080,
+        'internal_width_mm' => 2025, 'internal_height_mm' => 2235, 'usable_payload_grams' => 754000,
+        'capacity_verified' => true, 'website_visible' => true, 'status' => 'active', 'created_at' => now(), 'updated_at' => now()]);
+    $hostname = 'unrestricted-fleet-'.Str::lower(Str::random(8)).'.test';
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(),
+        'verification_token_hash' => hash('sha256', 'unrestricted-fleet'), 'verified_at' => now(), 'is_active' => true,
+        'created_at' => now(), 'updated_at' => now()]);
+
+    $this->getJson('/api/v1/public/websites/resolve?hostname='.$hostname)->assertOk()
+        ->assertJsonPath('data.fleet.0.name', 'Luton van with tail lift')
+        ->assertJsonPath('data.fleet.0.capacity_label', 'Verified example load space 4.08 × 2.03 × 2.24 m · payload up to 754 kg')
+        ->assertJsonMissing(['registration_number' => 'PRIVATE456']);
 });
 
 it('checks exact configured collection and delivery postcode coverage without making a reservation', function (): void {

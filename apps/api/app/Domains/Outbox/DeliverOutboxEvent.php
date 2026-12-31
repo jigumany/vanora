@@ -26,6 +26,9 @@ final class DeliverOutboxEvent
             $payload = json_decode($event->payload, true, flags: JSON_THROW_ON_ERROR);
             if ($event->event_type === 'organisation.created.v1') {
                 // Creation currently has no external side effect; consuming the versioned event clears it safely.
+            } elseif (in_array($event->event_type, ['inventory.analysis.completed.v1', 'inventory.confirmed.v1'], true)) {
+                // Inventory state is already persisted for the customer and provider workspaces.
+                // These informational events intentionally have no email or other external side effect.
             } elseif ($event->event_type === 'organisation.invitation.created.v1') {
                 $invitation = DB::table('organisation_invitations as invitations')
                     ->join('organisations', 'organisations.id', '=', 'invitations.organisation_id')
@@ -52,7 +55,8 @@ final class DeliverOutboxEvent
                     ->join('organisations', 'organisations.id', '=', 'enquiries.organisation_id')
                     ->where('enquiries.organisation_id', $event->organisation_id)
                     ->where('enquiries.public_id', $payload['enquiry_id'] ?? '')
-                    ->first(['enquiries.name', 'enquiries.email', 'enquiries.phone', 'enquiries.subject', 'enquiries.message', 'organisations.name as organisation_name', 'organisations.contact_email', 'organisations.created_by']);
+                    ->first(['enquiries.name', 'enquiries.email', 'enquiries.phone', 'enquiries.subject', 'enquiries.message',
+                        'organisations.name as organisation_name', 'organisations.contact_email as organisation_notification_email', 'organisations.created_by']);
                 if ($enquiry !== null) {
                     $administrators = DB::table('organisation_memberships as memberships')
                         ->join('access_roles as roles', 'roles.id', '=', 'memberships.role_id')
@@ -62,7 +66,9 @@ final class DeliverOutboxEvent
                         ->whereIn('roles.key', ['organisation.owner', 'organisation.administrator'])
                         ->pluck('users.email')->filter()->unique()->values()->all();
                     $websiteRecipient = DB::table('organisation_website_settings')->where('organisation_id', $event->organisation_id)->value('contact_email');
-                    $recipients = is_string($websiteRecipient) && $websiteRecipient !== '' ? [$websiteRecipient] : $administrators;
+                    $organisationRecipient = trim((string) $enquiry->organisation_notification_email);
+                    $recipients = $organisationRecipient !== '' ? [$organisationRecipient]
+                        : (is_string($websiteRecipient) && $websiteRecipient !== '' ? [$websiteRecipient] : $administrators);
                     if ($recipients === []) {
                         $fallback = $enquiry->contact_email ?: DB::table('users')->where('id', $enquiry->created_by)->value('email');
                         $recipients = is_string($fallback) && $fallback !== '' ? [$fallback] : [];
@@ -83,12 +89,14 @@ final class DeliverOutboxEvent
                     ->where('requests.public_id', $payload['quote_request_id'] ?? '')
                     ->first(['requests.public_id', 'requests.contact_name', 'requests.contact_email', 'requests.contact_phone',
                         'requests.journey', 'requests.preferred_date', 'requests.preferred_time_window', 'requests.instructions',
-                        'organisations.name as organisation_name', 'organisations.contact_email as organisation_email',
+                        'organisations.name as organisation_name', 'organisations.contact_email as organisation_notification_email',
                         'transport.name as service_name']);
                 if ($quote !== null) {
                     $websiteRecipient = DB::table('organisation_website_settings')->where('organisation_id', $event->organisation_id)->value('contact_email');
-                    $recipient = (is_string($websiteRecipient) && $websiteRecipient !== '') ? $websiteRecipient
-                        : ($quote->organisation_email ?: DB::table('users')->where('id', DB::table('organisations')->where('id', $event->organisation_id)->value('created_by'))->value('email'));
+                    $organisationRecipient = trim((string) $quote->organisation_notification_email);
+                    $recipient = $organisationRecipient !== '' ? $organisationRecipient
+                        : ((is_string($websiteRecipient) && $websiteRecipient !== '') ? $websiteRecipient
+                            : DB::table('users')->where('id', DB::table('organisations')->where('id', $event->organisation_id)->value('created_by'))->value('email'));
                     if (is_string($recipient) && $recipient !== '') {
                         $journey = is_array($quote->journey) ? $quote->journey : json_decode((string) $quote->journey, true);
                         $collection = is_array($journey) ? ($journey['collection'] ?? []) : [];
@@ -135,9 +143,10 @@ final class DeliverOutboxEvent
                     $website = DB::table('organisation_website_settings')->where('organisation_id', $event->organisation_id)->first(['brand_name', 'contact_email', 'contact_phone']);
                     $brand = is_string($website?->brand_name) && $website->brand_name !== '' ? $website->brand_name : ($organisation->name ?? 'Your transport provider');
                     $contactEmail = $website?->contact_email ?: ($organisation->contact_email ?? null);
+                    $notificationEmail = $organisation->contact_email ?: $website?->contact_email;
                     $contactPhone = $website?->contact_phone ?: ($organisation->contact_phone ?? null);
                     $recipient = $event->event_type === 'QuotationAccepted.v1'
-                        ? ($contactEmail ?: DB::table('users')->where('id', $quotation->provider->created_by)->value('email'))
+                        ? ($notificationEmail ?: DB::table('users')->where('id', $quotation->provider->created_by)->value('email'))
                         : $quotation->quoteRequest->contact_email;
                     if (is_string($recipient) && $recipient !== '') {
                         Mail::to($recipient)->send(new QuotationUpdateMail($brand, $quotation->quote_number, $event->event_type, $payload, $contactEmail, $contactPhone));
@@ -151,8 +160,9 @@ final class DeliverOutboxEvent
                     $website = DB::table('organisation_website_settings')->where('organisation_id', $event->organisation_id)->first(['brand_name', 'contact_email', 'contact_phone']);
                     $brand = is_string($website?->brand_name) && $website->brand_name !== '' ? $website->brand_name : ($organisation->name ?? 'Vanora');
                     $contactEmail = $website?->contact_email ?: ($organisation->contact_email ?? null);
+                    $notificationEmail = $organisation->contact_email ?: $website?->contact_email;
                     $contactPhone = $website?->contact_phone ?: ($organisation->contact_phone ?? null);
-                    $recipients = array_filter([$snapshot['customer']['email'] ?? null, $contactEmail]);
+                    $recipients = array_filter([$snapshot['customer']['email'] ?? null, $notificationEmail]);
                     $driver = DB::table('booking_allocations as a')->join('workforce_profiles as w', 'w.id', '=', 'a.driver_workforce_id')->join('organisation_memberships as m', 'm.id', '=', 'w.membership_id')->join('users as u', 'u.id', '=', 'm.user_id')->where('a.booking_id', $booking->id)->where('a.status', 'allocated')->value('u.email');
                     if (is_string($driver) && $driver !== '') {
                         $recipients[] = $driver;
@@ -173,6 +183,9 @@ final class DeliverOutboxEvent
                     'compliance.document.expiry-reminder.v1' => ['document_id' => $payload['document_id'], 'reminder_type' => $payload['reminder_type']],
                     'website.contact-enquiry.created.v1' => ['enquiry_id' => $payload['enquiry_id']],
                     'website.quote-request.created.v1' => ['quote_request_id' => $payload['quote_request_id']],
+                    'inventory.analysis.completed.v1' => ['analysis_id' => $payload['analysis_id'], 'status' => $payload['status'], 'suggestion_count' => $payload['suggestion_count']],
+                    'inventory.confirmed.v1' => ['quote_request_id' => $payload['quote_request_id'], 'inventory_confirmed' => true,
+                        'item_count' => $payload['item_count'], 'actor_type' => $payload['actor_type']],
                     'crm.message.email-requested.v1' => ['message_id' => $payload['message_id']],
                     default => ['organisation_id' => $payload['organisation_id']],
                 });

@@ -1,5 +1,6 @@
 <?php
 
+use App\Domains\Geography\PostcodeGeocoder;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
 use App\Models\AccessRole;
 use App\Models\Depot;
@@ -103,6 +104,22 @@ it('stores depot coordinates as a real indexed WGS84 point and returns normalize
     $index = DB::selectOne("SELECT indexdef FROM pg_indexes WHERE indexname = 'depots_location_gist'");
     expect($index->indexdef)->toContain('USING gist');
     $this->getJson($this->prefix.'/depots/'.$created->json('data.id'))->assertOk();
+});
+
+it('geocodes a depot postcode when the CRM does not submit coordinates', function (): void {
+    $geocoder = new class implements PostcodeGeocoder
+    {
+        public function locate(string $postcode, bool $permanent = false): array
+        {
+            expect($postcode)->toBe('PR1 1AA')->and($permanent)->toBeTrue();
+
+            return ['longitude' => -2.703, 'latitude' => 53.763];
+        }
+    };
+    $this->app->instance(PostcodeGeocoder::class, $geocoder);
+
+    $this->postJson($this->prefix.'/depots', array_diff_key($this->depotData, array_flip(['longitude', 'latitude'])))
+        ->assertCreated()->assertJsonPath('data.longitude', -2.703)->assertJsonPath('data.latitude', 53.763);
 });
 
 it('validates depot coordinate pairs, status and tenant ownership input', function (): void {

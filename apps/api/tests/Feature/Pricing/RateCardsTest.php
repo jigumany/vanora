@@ -40,6 +40,23 @@ it('creates and publishes a versioned tenant rate card', function (): void {
     $this->assertDatabaseHas('audit_events', ['organisation_id' => $this->organisation->id, 'action' => 'rate_card.version_published', 'subject_id' => $version]);
 });
 
+it('stores the approved local item and road distance rules as versioned rate components', function (): void {
+    $payload = rateCardPayload('Preston local item collection');
+    $payload['strategy'] = 'fixed';
+    $payload['tax_mode'] = 'none';
+    $payload['tax_rate_basis_points'] = 0;
+    $payload['components'] = ['base_charge_minor' => 4500, 'additional_item_charge_minor' => 1500,
+        'fixed_max_distance_metres' => 16093, 'vehicle_charge_minor' => 0, 'assistant_charge_minor' => 0];
+    $payload['minimum_charge_minor'] = 0;
+
+    $created = $this->postJson($this->prefix.'/rate-cards', $payload)->assertCreated();
+    $versionId = $created->json('data.versions.0.id');
+    $this->postJson($this->prefix.'/rate-cards/'.$created->json('data.id').'/versions/'.$versionId.'/publish')
+        ->assertOk()->assertJsonPath('data.versions.0.components.base_charge_minor', 4500)
+        ->assertJsonPath('data.versions.0.components.additional_item_charge_minor', 1500)
+        ->assertJsonPath('data.versions.0.components.fixed_max_distance_metres', 16093);
+});
+
 it('creates a new draft version for changes and preserves published terms', function (): void {
     $first = $this->postJson($this->prefix.'/rate-cards', rateCardPayload())->assertCreated();
     $id = $first->json('data.id');

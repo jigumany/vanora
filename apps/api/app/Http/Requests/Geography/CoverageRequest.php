@@ -24,8 +24,8 @@ class CoverageRequest extends FormRequest
         $rules['id'] = ['prohibited'];
         foreach (['collection', 'delivery'] as $point) {
             $rules[$point] = ['required', 'array'];
-            $rules[$point.'.longitude'] = ['required', 'numeric', 'between:-180,180'];
-            $rules[$point.'.latitude'] = ['required', 'numeric', 'between:-90,90'];
+            $rules[$point.'.longitude'] = ['sometimes', 'required_with:'.$point.'.latitude', 'numeric', 'between:-180,180'];
+            $rules[$point.'.latitude'] = ['sometimes', 'required_with:'.$point.'.longitude', 'numeric', 'between:-90,90'];
             $rules[$point.'.postcode'] = ['required', 'string', 'max:7', 'regex:/^(GIR0AA|[A-Z]{1,2}[0-9][A-Z0-9]?[0-9][A-Z]{2})$/'];
         }
 

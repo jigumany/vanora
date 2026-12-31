@@ -309,6 +309,35 @@ final class WebsiteController
                     'equipment' => is_array($equipment) ? array_values(array_filter($equipment, 'is_string')) : []];
             })->all();
 
+        // An empty service-to-vehicle mapping means every active vehicle type
+        // is eligible for that service in RecommendVehicles. Keep the public
+        // fleet consistent with that rule instead of hiding verified vehicles.
+        $hasExplicitVehicleMappings = DB::table('organisation_service_vehicle_types as osv')
+            ->join('organisation_services as os', 'os.id', '=', 'osv.organisation_service_id')
+            ->where('os.organisation_id', $organisation->id)->exists();
+        if ($fleet === [] && ! $hasExplicitVehicleMappings && $visibleVehicleTypeIds->isNotEmpty()) {
+            $fleet = DB::table('vehicle_types as vt')->join('vehicles as v', 'v.vehicle_type_id', '=', 'vt.id')
+                ->whereIn('vt.id', $visibleVehicleTypeIds)->where('vt.is_active', true)
+                ->where('v.organisation_id', $organisation->id)->where('v.status', 'active')
+                ->where('v.website_visible', true)->where('v.capacity_verified', true)
+                ->orderBy('vt.display_order')->orderBy('vt.name')->orderBy('v.public_id')
+                ->get(['vt.public_id as id', 'vt.name', 'vt.display_order', 'v.public_id as vehicle_id',
+                    'v.internal_length_mm', 'v.internal_width_mm', 'v.internal_height_mm', 'v.usable_payload_grams'])
+                ->groupBy('id')->map(static fn ($vehicles) => $vehicles->sortBy(static fn (object $vehicle): int => (int) $vehicle->internal_length_mm * (int) $vehicle->internal_width_mm * (int) $vehicle->internal_height_mm)->first())
+                ->sortBy([['display_order', 'asc'], ['name', 'asc']])
+                ->values()
+                ->map(static function (object $vehicle): array {
+                    $loadSpace = implode(' × ', array_map(static fn (int $millimetres): string => number_format($millimetres / 1000, 2, '.', ''), [
+                        (int) $vehicle->internal_length_mm, (int) $vehicle->internal_width_mm, (int) $vehicle->internal_height_mm,
+                    ])).' m';
+
+                    return ['id' => $vehicle->id, 'name' => $vehicle->name,
+                        'capacity_label' => 'Verified example load space '.$loadSpace.' · payload up to '.number_format(((int) $vehicle->usable_payload_grams) / 1000, 0, '.', ',').' kg',
+                        'description' => 'Vehicle suitability and availability are checked against your move before a booking is confirmed.',
+                        'equipment' => []];
+                })->all();
+        }
+
         $primaryHostname = DB::table('organisation_website_domains')->where('organisation_id', $organisation->id)
             ->where('is_active', true)->whereNotNull('verified_at')->where('is_primary', true)->value('hostname') ?: $hostname;
 

@@ -31,25 +31,10 @@ export async function generateMetadata(): Promise<Metadata> {
   const base = process.env.NODE_ENV === 'production' && !site.preview ? `https://${site.primary_hostname}` : undefined;
   const description = site.meta_description || 'Man with a Van Preston provides furniture delivery, single-item collections and small house removals across Preston and Lancashire. Request a free moving quote.';
   const publicTitle = [site.name, site.service_area_label].filter(Boolean).join(' | ');
+  const socialImage = site.media.find(media => media.kind === 'hero')?.url;
   return { title: publicTitle, description, robots: site.preview ? { index: false, follow: false } : undefined,
-    openGraph: { title: publicTitle, description, type: 'website', ...(base ? { url: base } : {}) },
+    openGraph: { title: publicTitle, description, type: 'website', ...(base ? { url: base } : {}), ...(socialImage ? { images: [socialImage] } : {}) },
     ...(base && !site.preview ? { metadataBase: new URL(base), alternates: { canonical: '/' } } : {}) };
-}
-
-function upcomingCollectionDates() {
-  const londonParts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
-  const london = Object.fromEntries(londonParts.map(part => [part.type, part.value]));
-  const date = new Date(Date.UTC(Number(london.year), Number(london.month) - 1, Number(london.day), 12));
-  return Array.from({ length: 3 }, (_, offset) => {
-    const day = new Date(date);
-    day.setUTCDate(day.getUTCDate() + offset);
-    const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(day);
-    const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
-    return {
-      value: `${values.year}-${values.month}-${values.day}`,
-      label: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short', day: 'numeric', month: 'short' }).format(day),
-    };
-  });
 }
 
 function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, initialServiceId, initialCollection, initialDelivery }: { site: PublicWebsite; autoOpenQuote?: boolean; autoOpenContact?: boolean; initialServiceId?: string; initialCollection?: string; initialDelivery?: string }) {
@@ -67,10 +52,9 @@ function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, 
     { url: 'https://images.pexels.com/photos/7464497/pexels-photo-7464497.jpeg?auto=compress&cs=tinysrgb&w=700', alt_text: 'Illustrative stock photo of a student packing belongings.' },
   ];
   const heroPhoto = site.media.find(media => media.kind === 'hero');
-  const collectionDates = upcomingCollectionDates();
   const servicePhoto = (title: string, index: number) => publicServicePhotos.find(media => media.title.trim().toLowerCase() === title.trim().toLowerCase()) ?? publicServicePhotos[index] ?? stockServicePhotos[index];
   const homeServices = visibleServices.slice(0,4).map((service,index)=>{const photo=servicePhoto(service.title,index);return {id:service.id,title:service.title,description:service.description,number:String(index+1).padStart(2,'0'),photo,isStock:!publicServicePhotos.includes(photo as typeof publicServicePhotos[number])};});
-  const businessData = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Organization', name: site.name, url: `https://${site.hostname}`, ...(site.service_area_label ? { areaServed: site.service_area_label } : {}), ...(site.contact_email ? { email: site.contact_email } : {}), ...(site.contact_phone ? { telephone: site.contact_phone } : {}), ...(site.business_address ? { address: { '@type': 'PostalAddress', streetAddress: site.business_address } } : {}), ...(site.opening_hours?.length ? { openingHours: site.opening_hours } : {}), ...((site.social_links || site.google_business_profile_url) ? { sameAs: [...Object.values(site.social_links ?? {}), ...(site.google_business_profile_url ? [site.google_business_profile_url] : [])] } : {}) }).replaceAll('<', '\\u003c');
+  const businessData = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Organization', name: site.name, url: `https://${site.primary_hostname}`, ...(site.areas.length ? { areaServed: site.areas.map(area => ({ '@type': 'Place', name: area.name })) } : site.service_area_label ? { areaServed: site.service_area_label } : {}), ...(site.contact_email ? { email: site.contact_email } : {}), ...(site.contact_phone ? { telephone: site.contact_phone } : {}), ...(site.opening_hours?.length ? { openingHours: site.opening_hours } : {}), ...((site.social_links || site.google_business_profile_url) ? { sameAs: [...Object.values(site.social_links ?? {}), ...(site.google_business_profile_url ? [site.google_business_profile_url] : [])] } : {}) }).replaceAll('<', '\\u003c');
   const configuredReviews = site.reviews?.filter(review => review.status === 'published') ?? [];
   const reviews = configuredReviews.length ? configuredReviews.slice(0, 3) : [];
   // The supplied Preston fleet photographs are tenant-specific. Render that
@@ -104,16 +88,16 @@ function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, 
                 <span className="mva-pill">Local removals &amp; delivery</span>
                 <h3>Moving help for home and business</h3>
                 <p>Need furniture collected, a sofa delivered or help with a smaller house move? Man with a Van provides local collection, delivery and removal services across Preston and Lancashire.</p>
-                <p>Supporting households, students and businesses, with routes across Preston, Leyland, Chorley, Blackburn, Blackpool and nearby towns. Request a free quotation and the team will review your journey and move details.</p>
+                <p>Supporting households, students and businesses, with routes across Preston, Leyland, Chorley, Blackburn, Blackpool and nearby towns. Get an immediate non-binding estimate when your journey and items meet the fixed-price rules. Longer or complex jobs can still receive an assisted quotation.</p>
                 <ul className="mva-fleet-details"><li>Furniture and appliance delivery</li><li>Single-item collections and part-load moves</li><li>Small house, flat, student and office removals</li></ul>
               </div>
             </article>}
       </div>
     </section>
 
-    <section className="mva-availability" id="availability"><div className="mva-wrap mva-availability-grid"><div><p className="mva-kicker">03 / Plan your move</p><h2>Find your<br/><em>perfect slot.</em></h2><p>Let us know the date and collection window that work for you. The team will confirm availability with your booking.</p><PublicServiceQuoteButton className="mva-button mva-button-lime" providerId={site.organisation_id} hostname={site.hostname}>Check my route <span aria-hidden="true">→</span></PublicServiceQuoteButton></div><PublicAvailability hostname={site.hostname} dates={collectionDates}/></div></section>
+    <section className="mva-availability" id="availability"><div className="mva-wrap mva-availability-grid"><div><p className="mva-kicker">03 / Plan your move</p><h2>Find your<br/><em>perfect slot.</em></h2><p>Choose a preferred window based on current schedules. The booking is confirmed only after your route, inventory and resources are checked together.</p><PublicServiceQuoteButton className="mva-button mva-button-lime" providerId={site.organisation_id} hostname={site.hostname}>Check my route <span aria-hidden="true">→</span></PublicServiceQuoteButton></div><PublicAvailability hostname={site.hostname} transportServiceId={site.services[0]?.id}/></div></section>
 
-    <section className="mva-section" id="how"><div className="mva-wrap"><p className="mva-kicker">04 / No complicated forms</p><h2>Three steps.<br/><em>Zero faff.</em></h2><div className="mva-steps"><article><b>01</b><h3>Tell us about your move</h3><p>Share your postcodes and add photos or a short list of the items you need moved.</p></article><article><b>02</b><h3>Get your quotation</h3><p>Our team reviews your route and move details, then sends you a clear quotation to consider.</p></article><article><b>03</b><h3>Plan your move</h3><p>Once you’re happy to go ahead, agree a collection time with the team.</p></article></div><PublicServiceQuoteButton className="mva-button mva-button-blue" providerId={site.organisation_id} hostname={site.hostname}>Start your quote <span aria-hidden="true">→</span></PublicServiceQuoteButton></div></section>
+    <section className="mva-section" id="how"><div className="mva-wrap"><p className="mva-kicker">04 / No complicated forms</p><h2>Three steps.<br/><em>Zero faff.</em></h2><div className="mva-steps"><article><b>01</b><h3>Tell us about your move</h3><p>Share your postcodes and add photos or a short list of the items you need moved.</p></article><article><b>02</b><h3>Get your quotation</h3><p>Get an immediate non-binding estimate for eligible moves, or send a longer or complex job for an assisted quotation.</p></article><article><b>03</b><h3>Plan your move</h3><p>If you choose to proceed, the provider checks vehicle and driver availability before confirming your booking.</p></article></div><PublicServiceQuoteButton className="mva-button mva-button-blue" providerId={site.organisation_id} hostname={site.hostname}>Start your quote <span aria-hidden="true">→</span></PublicServiceQuoteButton></div></section>
 
     <section className="mva-reviews" id="reviews"><div className="mva-wrap mva-review-grid"><div><p className="mva-kicker">05 / Word on the street</p><h2>Customer stories.<br/><em>From real moves.</em></h2><p>As customers share their experiences, genuine feedback will appear here.</p>{site.google_business_profile_url&&<a className="mva-text-link" href={site.google_business_profile_url} target="_blank" rel="noopener noreferrer">View our Google Business Profile <span aria-hidden="true">↗</span></a>}</div>{reviews.length > 0
       ? <PublicReviewsCarousel reviews={reviews}/>
@@ -124,7 +108,7 @@ function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, 
         <div>
           <p className="mva-kicker">06 / Local knowledge</p>
           <h2>Around<br/><em>your way?</em></h2>
-          <p>Based in Preston, serving Lancashire and beyond.</p>
+          <p>Based in Preston, serving local routes and considering longer journeys by arrangement.</p>
           <div className="mva-area-tags">
             {['Preston','Leyland','Chorley','Blackburn','Blackpool','Lancaster'].map((area) => <Link key={area} href={`/areas/${area.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>{area}</Link>)}
           </div>
@@ -148,7 +132,7 @@ function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, 
         </div>
         <div className="mva-faq-list">
           <details><summary>Can you move just one item?</summary><p>Choose the single-item move option in your quotation request and describe the item.</p></details>
-          <details><summary>How do I get a quotation?</summary><p>Share your collection and delivery postcodes, then tell us what needs moving. The team will review the details and send you a quotation.</p></details>
+          <details><summary>How do I get a quotation?</summary><p>Share your collection and delivery postcodes, then choose your items or add photos. Eligible local moves receive an immediate non-binding estimate; complex or longer journeys can be sent for an assisted quotation.</p></details>
           <details><summary>What moving services do you offer?</summary><p>We help with furniture and appliance delivery, single-item collections, part-load moves, and smaller house, flat, student and office removals.</p></details>
           <details><summary>Can I move outside Lancashire?</summary><p>Enter both postcodes to check the provider’s configured service coverage for your journey.</p></details>
           <details><summary>Does a quote request book my move?</summary><p>No. A quote request is free and does not reserve a date. The team will discuss the quotation and collection arrangements with you.</p></details>
@@ -157,7 +141,7 @@ function ManWithVanHome({ site, autoOpenQuote = false, autoOpenContact = false, 
     </section>
 
     </main>
-    <PublicSiteFooter siteName={site.name} serviceAreaLabel={brandArea} tagline={site.tagline} contactEmail={site.contact_email} contactPhone={site.contact_phone} providerId={site.organisation_id} hostname={site.hostname} hasPrivacy={Boolean(site.privacy_content)} hasTerms={Boolean(site.terms_content)}/>
+    <PublicSiteFooter siteName={site.name} serviceAreaLabel={brandArea} tagline={site.tagline} contactEmail={site.contact_email} contactPhone={site.contact_phone} openingHours={site.opening_hours} providerId={site.organisation_id} hostname={site.hostname} hasPrivacy={Boolean(site.privacy_content)} hasTerms={Boolean(site.terms_content)} hasCancellation={Boolean(site.cancellation_content)}/>
     <div className="mva-mobile-bar"><PublicContactModal hostname={site.hostname} className="mva-mobile-contact-trigger"/><PublicServiceQuoteButton className="mva-mobile-quote-trigger" providerId={site.organisation_id} hostname={site.hostname}>Get a quote</PublicServiceQuoteButton></div>
   </div></PublicModalProvider>;
 }

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\Inventory\QuoteRequestController;
 use App\Http\Controllers\Api\V1\Websites\PublicContactEnquiryController;
+use App\Http\Controllers\Api\V1\Websites\PublicQuoteEstimateController;
 use App\Http\Controllers\Api\V1\Websites\PublicWebsiteAvailabilityController;
 use App\Http\Controllers\Api\V1\Websites\PublicWebsiteCoverageController;
 use App\Http\Controllers\Api\V1\Websites\WebsiteController;
@@ -11,7 +12,9 @@ use Illuminate\Support\Facades\Route;
 Route::get('public/websites/resolve', [WebsiteController::class, 'publicResolve'])->middleware('throttle:60,1,website-public-resolve');
 Route::get('public/websites/tls-authorize', [WebsiteController::class, 'authorizeTls'])->middleware('throttle:300,1,website-tls-authorize');
 Route::post('public/websites/{hostname}/availability/check', [PublicWebsiteAvailabilityController::class, 'check'])->middleware('throttle:20,1,website-public-availability');
+Route::get('public/websites/{hostname}/availability/candidates', [PublicWebsiteAvailabilityController::class, 'candidates'])->middleware('throttle:12,1,website-public-availability-candidates');
 Route::post('public/websites/{hostname}/coverage/check', [PublicWebsiteCoverageController::class, 'check'])->middleware('throttle:30,1,website-public-coverage');
+Route::post('public/websites/{hostname}/quote-estimates', PublicQuoteEstimateController::class)->middleware('throttle:12,1,website-quote-estimate');
 Route::post('public/websites/{hostname}/contact-enquiries', [PublicContactEnquiryController::class, 'store'])->middleware('throttle:5,1,website-contact-enquiry');
 Route::post('public/websites/{hostname}/quote-requests', [QuoteRequestController::class, 'createFromWebsite'])->middleware('throttle:10,1,website-quote-request-create');
 Route::get('public/websites/{hostname}/media/{media}', [WebsiteMediaController::class, 'publicImage'])->middleware('throttle:120,1,website-media-public');

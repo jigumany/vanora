@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Domains\Geography\MapboxPostcodeGeocoder;
+use App\Domains\Geography\PostcodeGeocoder;
 use App\Domains\Intelligence\Contracts\InventoryVisionProvider;
 use App\Domains\Intelligence\Providers\FakeInventoryVisionProvider;
 use App\Domains\Intelligence\Providers\OpenAiInventoryVisionProvider;
@@ -28,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(PostcodeGeocoder::class, MapboxPostcodeGeocoder::class);
         $this->app->bind(RoutingProvider::class, fn (): RoutingProvider => match (config('routing.provider')) {
             'mapbox' => new MapboxRoutingProvider,
             'fixture' => app()->environment('production')
