@@ -70,7 +70,7 @@ it('links a matching authenticated customer when using the direct customer API',
 });
 
 it('keeps a website-originated quote as a verified guest request even with an unrelated signed-in session', function (): void {
-    DB::table('organisation_website_settings')->insert(['organisation_id' => $this->provider->getKey(), 'brand_name' => 'Request Provider',
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $this->provider->getKey(), 'brand_name' => 'Request Provider', 'contact_email' => 'notifications@example.test',
         'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
     config(['websites.preview_hosts' => ['request-provider.localhost' => $this->provider->public_id]]);
     $other = app(RegisterOrganisation::class)->handle(User::factory()->create(), ['name' => 'Other Provider', 'slug' => 'other-request-provider', 'type' => 'transport_company'], null);
@@ -82,6 +82,12 @@ it('keeps a website-originated quote as a verified guest request even with an un
     expect($request->customer_user_id)->toBeNull()->and($request->contact_verified_at)->toBeNull()
         ->and((int) $request->provider_organisation_id)->toBe((int) $this->provider->getKey())
         ->and($response->json('guest_access_credential'))->toBeString();
+    $event = DB::table('outbox_events')->where('event_type', 'website.quote-request.created.v1')->where('aggregate_id', $request->public_id)->firstOrFail();
+    expect($event->payload)->not->toContain($response->json('guest_access_credential'));
+    DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
+    app(\App\Domains\Outbox\DeliverOutboxEvent::class)->handle($event->id, 1);
+    Mail::assertSent(\App\Mail\PublicContactEnquiryMail::class, fn (\App\Mail\PublicContactEnquiryMail $mail): bool => $mail->hasTo('notifications@example.test')
+        && str_contains($mail->enquiry['subject'], $request->public_id));
 });
 
 it('rejects mismatched authenticated customer email and a transport service not enabled by that provider', function (): void {

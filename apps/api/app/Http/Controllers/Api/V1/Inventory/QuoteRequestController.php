@@ -54,10 +54,10 @@ final class QuoteRequestController
 
         // Website requests remain guest-owned even when the browser has an
         // unrelated session. Linking to an account is a verified follow-up.
-        return $this->create($request, $provider, guestOnly: true);
+        return $this->create($request, $provider, guestOnly: true, publicWebsite: true);
     }
 
-    private function create(Request $request, Organisation $provider, bool $guestOnly = false): JsonResponse
+    private function create(Request $request, Organisation $provider, bool $guestOnly = false, bool $publicWebsite = false): JsonResponse
     {
         $data = $request->validate([
             'contact_name' => ['required', 'string', 'max:160'], 'contact_email' => ['required', 'email', 'max:254'],
@@ -161,7 +161,7 @@ final class QuoteRequestController
         // quote request journey.
         $verificationCode = $contactVerifiedAt || $data['channel'] === 'direct' ? null : (string) random_int(100000, 999999);
 
-        $quote = DB::transaction(function () use ($data, $provider, $service, $customerId, $contactVerifiedAt, $credential, $verificationCode, $request): QuoteRequest {
+        $quote = DB::transaction(function () use ($data, $provider, $service, $customerId, $contactVerifiedAt, $credential, $verificationCode, $request, $publicWebsite): QuoteRequest {
             $quote = QuoteRequest::query()->create([
                 'provider_organisation_id' => $provider->getKey(), 'customer_user_id' => $customerId,
                 'contact_name' => $data['contact_name'], 'contact_email' => $data['contact_email'], 'contact_phone' => $data['contact_phone'] ?? null,
@@ -234,6 +234,17 @@ final class QuoteRequestController
             app(RecordAuditEvent::class)->handle($provider->getKey(), $request->user()?->getKey(), 'quote_request.created', 'quote_request', $quote->public_id,
                 null, ['channel' => $quote->channel, 'transport_service_id' => $service->transportService->public_id, 'item_count' => count($data['items'])],
                 $request->attributes->get('request_id'));
+
+            if ($publicWebsite) {
+                DB::table('outbox_events')->insert([
+                    'id' => (string) Str::ulid(), 'event_type' => 'website.quote-request.created.v1',
+                    'aggregate_type' => 'quote_request', 'aggregate_id' => $quote->public_id,
+                    'organisation_id' => $provider->getKey(), 'payload_version' => 1,
+                    'payload' => json_encode(['quote_request_id' => $quote->public_id], JSON_THROW_ON_ERROR),
+                    'status' => 'pending', 'available_at' => now(), 'attempts' => 0,
+                    'created_at' => now(), 'updated_at' => now(),
+                ]);
+            }
 
             return $quote->load('items');
         });
