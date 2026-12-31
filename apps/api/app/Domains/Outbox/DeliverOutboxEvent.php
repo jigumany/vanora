@@ -93,7 +93,7 @@ final class DeliverOutboxEvent
                         $journey = is_array($quote->journey) ? $quote->journey : json_decode((string) $quote->journey, true);
                         $collection = is_array($journey) ? ($journey['collection'] ?? []) : [];
                         $delivery = is_array($journey) ? ($journey['delivery'] ?? []) : [];
-                        $summary = implode("\n", array_filter([
+                        $summary = implode("\n", [
                             'Request reference: '.$quote->public_id,
                             'Service: '.($quote->service_name ?: 'Not specified'),
                             'Collection: '.trim(($collection['address_line_1'] ?? '').' '.($collection['postcode'] ?? '')),
@@ -101,7 +101,7 @@ final class DeliverOutboxEvent
                             'Preferred date: '.($quote->preferred_date ?: 'Flexible'),
                             'Preferred window: '.($quote->preferred_time_window ?: 'Flexible'),
                             'Customer note: '.($quote->instructions ?: 'None'),
-                        ]));
+                        ]);
                         Mail::to($recipient)->send(new PublicContactEnquiryMail([
                             'name' => $quote->contact_name, 'email' => $quote->contact_email, 'phone' => $quote->contact_phone,
                             'subject' => 'New website quote request '.$quote->public_id, 'message' => $summary,
