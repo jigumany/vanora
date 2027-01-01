@@ -42,6 +42,7 @@ jobs:
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
           [[ "$RELEASE_TAG" =~ ^[a-f0-9]{40}$ ]]
           [[ "$RELEASE_TAG" == "$SOURCE_SHA" ]]
@@ -53,6 +54,7 @@ jobs:
           [[ "$DEPLOY_ENV_FILE" =~ ^/[A-Za-z0-9/_.-]+$ ]]
           [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
           [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
+          [[ "$MAPBOX_ACCESS_TOKEN" =~ ^(pk|sk)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
@@ -122,13 +124,15 @@ jobs:
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
           DEPLOY_ENV_FILE: ${{ vars.DEPLOY_ENV_FILE }}
           IMAGE_OWNER: ${{ github.repository_owner }}
+          MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
           [[ "$GHCR_USERNAME" =~ ^[A-Za-z0-9-]+$ ]]
+          [[ "$MAPBOX_ACCESS_TOKEN" =~ ^(pk|sk)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
           IMAGE_OWNER="${IMAGE_OWNER,,}"
           printf '%s' "$GITHUB_TOKEN" | ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" "docker login ghcr.io --username '$GHCR_USERNAME' --password-stdin"
           set +e
-          ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
-            "cd '$DEPLOY_PATH/releases/$RELEASE_TAG' && APP_ENV_FILE='$DEPLOY_ENV_FILE' BACKUP_ENV_FILE='/etc/vanora/backup.env' VANORA_RELEASE='$RELEASE_TAG' PREVIOUS_RELEASE='$PREVIOUS_RELEASE' VANORA_API_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-api' VANORA_WEB_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-web' bash infrastructure/scripts/deploy-production.sh"
+          printf '%s\n' "$MAPBOX_ACCESS_TOKEN" | ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" \
+            "IFS= read -r MAPBOX_ACCESS_TOKEN && export MAPBOX_ACCESS_TOKEN && cd '$DEPLOY_PATH/releases/$RELEASE_TAG' && APP_ENV_FILE='$DEPLOY_ENV_FILE' BACKUP_ENV_FILE='/etc/vanora/backup.env' VANORA_RELEASE='$RELEASE_TAG' PREVIOUS_RELEASE='$PREVIOUS_RELEASE' VANORA_API_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-api' VANORA_WEB_IMAGE='ghcr.io/$IMAGE_OWNER/vanora-web' bash infrastructure/scripts/deploy-production.sh"
           deploy_status=$?
           ssh -i "$HOME/.ssh/vanora_deploy" -o BatchMode=yes -o StrictHostKeyChecking=yes "$DEPLOY_USER@$DEPLOY_HOST" 'docker logout ghcr.io >/dev/null 2>&1 || true'
           exit "$deploy_status"
