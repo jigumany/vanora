@@ -12,7 +12,7 @@ final class MapboxPostcodeGeocoder implements PostcodeGeocoder
     {
         $token = config('services.mapbox.access_token');
         if (! is_string($token) || $token === '') {
-            throw ValidationException::withMessages(['postcode' => 'Postcode lookup is temporarily unavailable. Please try again later.']);
+            throw new PostcodeLookupUnavailable;
         }
 
         $normalized = strtoupper(trim(preg_replace('/\s+/', ' ', $postcode) ?? $postcode));
@@ -23,7 +23,11 @@ final class MapboxPostcodeGeocoder implements PostcodeGeocoder
                     'permanent' => $permanent, 'access_token' => $token],
             );
         } catch (ConnectionException) {
-            throw ValidationException::withMessages(['postcode' => 'Postcode lookup is temporarily unavailable. Please try again later.']);
+            throw new PostcodeLookupUnavailable;
+        }
+
+        if (! $response->successful() && ($response->serverError() || in_array($response->status(), [401, 403, 429], true))) {
+            throw new PostcodeLookupUnavailable;
         }
 
         $coordinates = $response->json('features.0.geometry.coordinates');

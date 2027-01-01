@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\Geography\PostcodeGeocoder;
+use App\Domains\Geography\PostcodeLookupUnavailable;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
 use App\Domains\Routing\RouteRequest;
 use App\Domains\Routing\RouteResult;
@@ -136,6 +137,20 @@ it('returns a manual-review result when no active suitable vehicle exists', func
 
     requestPublicEstimate($this)->assertOk()->assertJsonPath('data.available', false)
         ->assertJsonPath('data.manual_review_reasons.0', 'NO_SUITABLE_VEHICLE')
+        ->assertJsonPath('data.reservation_created', false);
+});
+
+it('returns a safe unavailable estimate when postcode lookup is offline', function (): void {
+    $this->app->instance(PostcodeGeocoder::class, new class implements PostcodeGeocoder
+    {
+        public function locate(string $postcode, bool $permanent = false): array
+        {
+            throw new PostcodeLookupUnavailable;
+        }
+    });
+
+    requestPublicEstimate($this)->assertOk()->assertJsonPath('data.available', false)
+        ->assertJsonPath('data.manual_review_reasons.0', 'POSTCODE_LOOKUP_UNAVAILABLE')
         ->assertJsonPath('data.reservation_created', false);
 });
 

@@ -69,6 +69,18 @@ Command: `./infrastructure/scripts/verify-browser.ps1 -DockerContext desktop-lin
 
 The run verifies local behavior, not external production integrations. Live Mapbox routing/geocoding is blocked because `MAPBOX_ACCESS_TOKEN` is unset. The production driver invitation remains pending, so an estimate is distinct from an operationally confirmed time. Production mail delivery and the failed outbox recovery still require post-release verification. Production platform lockout remains in effect pending real per-session MFA/recovery. No Phase 05 behavior was started.
 
+## Reopened quotation coverage and customer draft work
+
+Verification: `verification-artifacts/phase08-acceptance-20270101-142605.log`, run from the checked-out candidate before release.
+
+- Public postcode coverage now calls the same tenant-scoped `CoverageCheck` used by CRM. Explicit postcode coverage does not depend on geocoding; configured radius/polygon checks geocode as needed. Lookup outages return a distinct `provider_unavailable` state instead of being reported as outside coverage.
+- Public estimate calculation reports a safe unavailable result when postcode geocoding is unavailable.
+- Quote wizard journey fields are controlled by the draft state. Editing route, service or inventory invalidates the prior estimate, and a request sequence guard rejects stale asynchronous estimate responses.
+- Catalogue entry is open when the item step appears and supports quantity increase/decrease. The branded modal estimate journey verifies quantity 2 reaches the estimate API and displays the returned non-binding £60 test response.
+- Full isolated acceptance completed with exit code 0: backend 242 tests/1,404 assertions; Pint 488 files; Larastan no errors; frontend typecheck and lint passed (two existing warnings); Vitest 14 tests in 6 files; Next production build passed; Playwright 13 tests passed; security/MFA/media/tenant suite 67 tests/442 assertions; API and web production image builds passed; encrypted isolated restore passed (51 migrations, 105 synthetic organisations, 20,016 synthetic audit events, 159 foreign keys and private media fixture).
+- The public production site and configured Mapbox service were not yet rechecked by this local run. Before calling those integrations verified, perform non-mutating live coverage/estimate and sitemap checks after deployment. This run did not create production quotes/bookings, send email, replay outbox events, or exercise real AI photo processing.
+- The customer estimate stays non-binding and does not reserve a vehicle, driver, or time. Driver onboarding, confirmed booking operations and AI image recognition remain separate Phase 05/06 work and are not claimed complete by this change.
+
 ## Phase boundary
 
 Bookings, reservations, driver/vehicle allocation, marketplace matching/bidding, payments, payouts, live GPS, AI image recognition/provider integration and mobile apps remain out of scope. An accepted quotation is not a booking, payment receipt or scheduled transport. Live routing integration may remain a production blocker if credentials are absent, while local fixture behavior and fail-safe production behavior must still pass.

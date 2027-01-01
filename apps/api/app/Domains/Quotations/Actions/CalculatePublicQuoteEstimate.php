@@ -6,6 +6,7 @@ use App\Domains\Capacity\InventoryTotals;
 use App\Domains\Capacity\RecommendVehicles;
 use App\Domains\Geography\CoverageCheck;
 use App\Domains\Geography\PostcodeGeocoder;
+use App\Domains\Geography\PostcodeLookupUnavailable;
 use App\Domains\Pricing\CalculatePrice;
 use App\Domains\Pricing\FixedPriceRoadDistancePolicy;
 use App\Domains\Pricing\ResolveRateCardVersion;
@@ -46,8 +47,12 @@ final class CalculatePublicQuoteEstimate
             return $this->unavailable(['SERVICE_MANUAL_REVIEW_REQUIRED']);
         }
 
-        $collection = ['postcode' => $this->normalizePostcode($collectionPostcode), ...$this->geocoder->locate($collectionPostcode)];
-        $delivery = ['postcode' => $this->normalizePostcode($deliveryPostcode), ...$this->geocoder->locate($deliveryPostcode)];
+        try {
+            $collection = ['postcode' => $this->normalizePostcode($collectionPostcode), ...$this->geocoder->locate($collectionPostcode)];
+            $delivery = ['postcode' => $this->normalizePostcode($deliveryPostcode), ...$this->geocoder->locate($deliveryPostcode)];
+        } catch (PostcodeLookupUnavailable) {
+            return $this->unavailable(['POSTCODE_LOOKUP_UNAVAILABLE']);
+        }
         $coverage = $this->coverage->forOrganisation($organisationId, $collection, $delivery);
         if (! $coverage['eligible']) {
             return $this->unavailable(['OUTSIDE_CONFIGURED_COVERAGE']);

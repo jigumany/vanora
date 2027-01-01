@@ -30,7 +30,7 @@ export function PublicQuoteCard({ hostname, initialServiceId, initialCollection 
     let coverageNotice = '';
     try {
       const result = await api<{ data: { coverage_status: string } }>(`/public/websites/${encodeURIComponent(hostname)}/coverage/check`, { method: 'POST', body: JSON.stringify({ collection_postcode: normalizedCollection, delivery_postcode: normalizedDelivery }) });
-      coverageNotice = result.data.coverage_status === 'covered' ? 'Both postcodes match the provider’s configured postcode coverage.' : result.data.coverage_status === 'outside_configured_coverage' ? 'One or both postcodes are outside configured areas. The provider can still review your route.' : 'Coverage needs provider confirmation.';
+      coverageNotice = result.data.coverage_status === 'covered' ? 'Both postcodes are within the provider’s configured service area.' : result.data.coverage_status === 'outside_configured_coverage' ? 'One or both postcodes are outside configured areas. The provider can still review your route.' : result.data.coverage_status === 'provider_unavailable' ? 'Postcode coverage could not be checked just now. The provider can review your route.' : 'Coverage needs provider confirmation.';
       setCoverage(coverageNotice);
     } catch { coverageNotice = 'Coverage could not be checked right now. The provider can review it with your request.'; setCoverage(coverageNotice); }
     finally { setBusy(false); }

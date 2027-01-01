@@ -1,6 +1,7 @@
 <?php
 
 use App\Domains\Geography\MapboxPostcodeGeocoder;
+use App\Domains\Geography\PostcodeLookupUnavailable;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\ValidationException;
 use Tests\TestCase;
@@ -27,4 +28,13 @@ it('rejects out-of-range coordinates from the geocoder', function (): void {
     ]]])]);
 
     expect(fn () => app(MapboxPostcodeGeocoder::class)->locate('PR2 6LY'))->toThrow(ValidationException::class);
+});
+
+it('distinguishes missing credentials and upstream outages from a postcode with no result', function (): void {
+    config(['services.mapbox.access_token' => null]);
+    expect(fn () => app(MapboxPostcodeGeocoder::class)->locate('PR2 6LY'))->toThrow(PostcodeLookupUnavailable::class);
+
+    config(['services.mapbox.access_token' => 'fixture-token']);
+    Http::fake(['https://api.mapbox.com/*' => Http::response(['message' => 'upstream unavailable'], 503)]);
+    expect(fn () => app(MapboxPostcodeGeocoder::class)->locate('PR2 6LY'))->toThrow(PostcodeLookupUnavailable::class);
 });

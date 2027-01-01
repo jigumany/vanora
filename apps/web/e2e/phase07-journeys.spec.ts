@@ -20,7 +20,7 @@ async function submitPublicRequest(page: import('@playwright/test').Page, email:
   await expect(quotation.getByRole('heading', { name: 'What are you moving?' })).toBeVisible();
   if (withManualInventory) {
     const manualInventory = quotation.locator('details.mva-manual-inventory');
-    await manualInventory.locator('summary').first().click();
+    await expect(manualInventory.getByLabel('Catalogue item')).toBeVisible();
     await manualInventory.getByLabel('Item name').fill('Customer reported sofa');
     await manualInventory.getByLabel('Quantity').fill('1');
     await manualInventory.getByRole('button', { name: 'Add item' }).click();
@@ -82,8 +82,8 @@ test('customer receives a non-binding estimate in the branded modal after select
   await page.route('**/api/v1/public/websites/*/quote-estimates', async route => {
     submittedItems = route.request().postDataJSON()?.items;
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: {
-      available: true, type: 'non_binding_estimate', currency: 'GBP', total_minor: 4500,
-      line_items: [{ description: 'Base service charge', quantity: '1', total_minor: 4500 }],
+      available: true, type: 'non_binding_estimate', currency: 'GBP', total_minor: 6000,
+      line_items: [{ description: 'Base service charge and additional item', quantity: '2', total_minor: 6000 }],
       manual_review_reasons: [], assumptions: ['This is a non-binding estimate. It does not reserve a vehicle, driver, or collection time.'],
       reservation_created: false,
     } }) });
@@ -101,14 +101,16 @@ test('customer receives a non-binding estimate in the branded modal after select
   await quotation.getByRole('button', { name: 'Continue to items →', exact: true }).click();
   const catalogue = quotation.locator('details.mva-manual-inventory');
   await expect(quotation.getByRole('heading', { name: 'What are you moving?' })).toBeVisible();
-  await catalogue.evaluate(element => { (element as HTMLDetailsElement).open = true; });
+  await expect(catalogue.getByLabel('Catalogue item')).toBeVisible();
   await expect(catalogue.getByLabel('Catalogue item').getByRole('option', { name: 'Sofa', exact: true })).toHaveCount(1);
   await catalogue.getByLabel('Catalogue item').selectOption({ label: 'Sofa' });
   await catalogue.getByRole('button', { name: 'Add catalogue item' }).click();
+  await catalogue.getByRole('button', { name: 'Increase Sofa quantity' }).click();
+  await expect(catalogue.getByText('2', { exact: true })).toBeVisible();
   const estimateResponse = page.waitForResponse(response => response.url().includes('/quote-estimates') && response.request().method() === 'POST');
   await quotation.getByRole('button', { name: 'Get my estimate →', exact: true }).click();
   expect((await estimateResponse).status()).toBe(200);
   await expect(quotation.getByRole('heading', { name: 'Your estimate and details' })).toBeVisible();
-  await expect(quotation.getByText('£45.00 GBP', { exact: true })).toBeVisible();
-  expect(submittedItems).toEqual([expect.objectContaining({ quantity: 1 })]);
+  await expect(quotation.getByText('£60.00 GBP', { exact: true })).toBeVisible();
+  expect(submittedItems).toEqual([expect.objectContaining({ quantity: 2 })]);
 });

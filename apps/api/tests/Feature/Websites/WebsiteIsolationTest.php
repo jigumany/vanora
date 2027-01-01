@@ -1,5 +1,7 @@
 <?php
 
+use App\Domains\Geography\PostcodeGeocoder;
+use App\Domains\Geography\PostcodeLookupUnavailable;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
 use App\Domains\Outbox\DeliverOutboxEvent;
 use App\Domains\Security\Jobs\ScanStoredMedia;
@@ -266,6 +268,58 @@ it('checks exact configured collection and delivery postcode coverage without ma
         ->assertOk()->assertJsonPath('data.coverage_status', 'covered')->assertJsonPath('data.reservation_created', false);
     $this->postJson('/api/v1/public/websites/'.$hostname.'/coverage/check', ['collection_postcode' => 'FY1 1AA', 'delivery_postcode' => 'BB1 1AA'])
         ->assertOk()->assertJsonPath('data.collection_status', 'outside_configured_coverage')->assertJsonPath('data.operator_confirmation_required', true);
+});
+
+it('uses the shared geographic coverage rules for public postcode checks', function (): void {
+    [, $organisation] = activeWebsiteOrganisation('Radius Coverage', 'radius-coverage');
+    $hostname = 'radius-'.Str::lower(Str::random(8)).'.test';
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(),
+        'verification_token_hash' => hash('sha256', 'coverage'), 'verified_at' => now(), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $depotId = DB::table('depots')->insertGetId(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(), 'name' => 'Preston depot',
+        'address_line_1' => '1 Test Street', 'city' => 'Preston', 'postcode' => 'PR2 6LY', 'status' => 'active',
+        'is_primary' => true, 'location' => DB::raw('ST_SetSRID(ST_MakePoint(-2.703, 53.763), 4326)'),
+        'created_at' => now(), 'updated_at' => now()]);
+    DB::table('service_areas')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(),
+        'depot_id' => $depotId, 'name' => 'Preston radius', 'coverage_type' => 'radius', 'purpose' => 'both',
+        'radius_metres' => 25000, 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $this->app->instance(PostcodeGeocoder::class, new class implements PostcodeGeocoder
+    {
+        public function locate(string $postcode, bool $permanent = false): array
+        {
+            return ['longitude' => -2.703, 'latitude' => 53.763];
+        }
+    });
+
+    $this->postJson('/api/v1/public/websites/'.$hostname.'/coverage/check', ['collection_postcode' => 'PR2 6LY', 'delivery_postcode' => 'PR5 6TH'])
+        ->assertOk()->assertJsonPath('data.coverage_status', 'covered')->assertJsonPath('data.collection_status', 'covered')
+        ->assertJsonPath('data.delivery_status', 'covered')->assertJsonPath('data.reservation_created', false);
+});
+
+it('reports postcode provider outages distinctly from outside coverage', function (): void {
+    [, $organisation] = activeWebsiteOrganisation('Unavailable Coverage', 'unavailable-coverage');
+    $hostname = 'unavailable-'.Str::lower(Str::random(8)).'.test';
+    DB::table('organisation_website_settings')->insert(['organisation_id' => $organisation->getKey(), 'status' => 'published', 'created_at' => now(), 'updated_at' => now()]);
+    DB::table('organisation_website_domains')->insert(['hostname' => $hostname, 'organisation_id' => $organisation->getKey(),
+        'verification_token_hash' => hash('sha256', 'coverage'), 'verified_at' => now(), 'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $depotId = DB::table('depots')->insertGetId(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(),
+        'name' => 'Preston depot', 'address_line_1' => '1 Test Street', 'city' => 'Preston', 'postcode' => 'PR2 6LY',
+        'status' => 'active', 'location' => DB::raw('ST_SetSRID(ST_MakePoint(-2.703, 53.763), 4326)'),
+        'created_at' => now(), 'updated_at' => now()]);
+    DB::table('service_areas')->insert(['public_id' => (string) Str::ulid(), 'organisation_id' => $organisation->getKey(),
+        'depot_id' => $depotId, 'name' => 'Preston radius', 'coverage_type' => 'radius', 'purpose' => 'both', 'radius_metres' => 25000,
+        'is_active' => true, 'created_at' => now(), 'updated_at' => now()]);
+    $this->app->instance(PostcodeGeocoder::class, new class implements PostcodeGeocoder
+    {
+        public function locate(string $postcode, bool $permanent = false): array
+        {
+            throw new PostcodeLookupUnavailable;
+        }
+    });
+
+    $this->postJson('/api/v1/public/websites/'.$hostname.'/coverage/check', ['collection_postcode' => 'PR2 6LY', 'delivery_postcode' => 'PR5 6TH'])
+        ->assertOk()->assertJsonPath('data.coverage_status', 'provider_unavailable')
+        ->assertJsonPath('data.collection_status', 'provider_unavailable')->assertJsonPath('data.operator_confirmation_required', true);
 });
 
 it('returns privacy-safe public availability without reserving resources or accepting past slots', function (): void {

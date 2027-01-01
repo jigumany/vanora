@@ -6,6 +6,12 @@ use Illuminate\Support\Facades\DB;
 
 final class CoverageCheck
 {
+    public function hasGeographicCoverage(int $organisationId, string $purpose): bool
+    {
+        return DB::table('service_areas')->where('organisation_id', $organisationId)->where('is_active', true)
+            ->whereIn('purpose', [$purpose, 'both'])->whereIn('coverage_type', ['radius', 'polygon'])->exists();
+    }
+
     /** @param array{longitude?: float, latitude?: float, postcode?: string} $collection
      * @param  array{longitude?: float, latitude?: float, postcode?: string}  $delivery
      * @return array{eligible: bool, collection_covered: bool, delivery_covered: bool, reasons: list<string>}
