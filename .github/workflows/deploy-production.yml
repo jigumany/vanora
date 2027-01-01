@@ -44,17 +44,32 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           MAPBOX_ACCESS_TOKEN: ${{ secrets.MAPBOX_ACCESS_TOKEN }}
         run: |
-          [[ "$RELEASE_TAG" =~ ^[a-f0-9]{40}$ ]]
-          [[ "$RELEASE_TAG" == "$SOURCE_SHA" ]]
-          if [[ -n "$PREVIOUS_RELEASE" ]]; then
-            [[ "$PREVIOUS_RELEASE" =~ ^[a-f0-9]{40}$ ]]
-            [[ "$PREVIOUS_RELEASE" != "$RELEASE_TAG" ]]
+          set -euo pipefail
+          require_match() {
+            local name="$1" value="$2" pattern="$3"
+            if [[ ! "$value" =~ $pattern ]]; then
+              echo "::error title=Invalid production configuration::$name is missing or has an unsupported format. Update the production environment setting; its value was not logged."
+              exit 1
+            fi
+          }
+
+          require_match RELEASE_TAG "$RELEASE_TAG" '^[a-f0-9]{40}$'
+          if [[ "$RELEASE_TAG" != "$SOURCE_SHA" ]]; then
+            echo "::error title=Invalid deployment release::release_tag must match the workflow source commit."
+            exit 1
           fi
-          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9/_-]+$ ]]
-          [[ "$DEPLOY_ENV_FILE" =~ ^/[A-Za-z0-9/_.-]+$ ]]
-          [[ "$DEPLOY_HOST" =~ ^[A-Za-z0-9.-]+$ ]]
-          [[ "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]
-          [[ "$MAPBOX_ACCESS_TOKEN" =~ ^(pk|sk)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$ ]]
+          if [[ -n "$PREVIOUS_RELEASE" ]]; then
+            require_match PREVIOUS_RELEASE "$PREVIOUS_RELEASE" '^[a-f0-9]{40}$'
+            if [[ "$PREVIOUS_RELEASE" == "$RELEASE_TAG" ]]; then
+              echo "::error title=Invalid rollback reference::previous_release must differ from release_tag."
+              exit 1
+            fi
+          fi
+          require_match DEPLOY_PATH "$DEPLOY_PATH" '^/[A-Za-z0-9/_-]+$'
+          require_match DEPLOY_ENV_FILE "$DEPLOY_ENV_FILE" '^/[A-Za-z0-9/_.-]+$'
+          require_match DEPLOY_HOST "$DEPLOY_HOST" '^[A-Za-z0-9.-]+$'
+          require_match DEPLOY_USER "$DEPLOY_USER" '^[a-z_][a-z0-9_-]*$'
+          require_match MAPBOX_ACCESS_TOKEN "$MAPBOX_ACCESS_TOKEN" '^(pk|sk)\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$'
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
         with:
