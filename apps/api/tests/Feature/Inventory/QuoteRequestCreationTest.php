@@ -2,7 +2,8 @@
 
 use App\Domains\Organisations\Actions\RegisterOrganisation;
 use App\Domains\Outbox\DeliverOutboxEvent;
-use App\Mail\PublicContactEnquiryMail;
+use App\Mail\QuoteRequestAcknowledgementMail;
+use App\Mail\QuoteRequestLeadMail;
 use App\Mail\QuoteRequestVerificationMail;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
@@ -89,8 +90,21 @@ it('keeps a website-originated quote as a verified guest request even with an un
     expect($event->payload)->not->toContain($response->json('guest_access_credential'));
     DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
     app(DeliverOutboxEvent::class)->handle($event->id, 1);
-    Mail::assertSent(PublicContactEnquiryMail::class, fn (PublicContactEnquiryMail $mail): bool => $mail->hasTo('provider-alerts@example.test')
-        && str_contains($mail->enquiry['subject'], $request->public_id));
+    Mail::assertSent(QuoteRequestLeadMail::class, fn (QuoteRequestLeadMail $mail): bool => $mail->hasTo('provider-alerts@example.test')
+        && $mail->details['reference'] === $request->public_id
+        && $mail->details['items'][0]['name'] === 'Custom desk');
+
+    $acknowledgement = DB::table('outbox_events')->where('event_type', 'website.quote-request.acknowledged.v1')
+        ->where('aggregate_id', $request->public_id)->firstOrFail();
+    expect($acknowledgement->payload)->not->toContain($response->json('guest_access_credential'));
+    DB::table('outbox_events')->where('id', $acknowledgement->id)->update(['status' => 'processing', 'attempts' => 1]);
+    app(DeliverOutboxEvent::class)->handle($acknowledgement->id, 1);
+    Mail::assertSent(QuoteRequestAcknowledgementMail::class, fn (QuoteRequestAcknowledgementMail $mail): bool => $mail->hasTo('guest@example.test')
+        && str_contains($mail->requestUrl, '#request_id='.$request->public_id)
+        && str_contains($mail->requestUrl, $response->json('guest_access_credential')));
+    $processedAcknowledgement = DB::table('outbox_events')->where('id', $acknowledgement->id)->firstOrFail();
+    expect($processedAcknowledgement->status)->toBe('processed')
+        ->and($processedAcknowledgement->payload)->not->toContain($response->json('guest_access_credential'));
 });
 
 it('rejects mismatched authenticated customer email and a transport service not enabled by that provider', function (): void {

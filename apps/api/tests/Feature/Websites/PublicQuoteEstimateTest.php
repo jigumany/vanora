@@ -3,10 +3,12 @@
 use App\Domains\Geography\PostcodeGeocoder;
 use App\Domains\Geography\PostcodeLookupUnavailable;
 use App\Domains\Organisations\Actions\RegisterOrganisation;
+use App\Domains\Outbox\DeliverOutboxEvent;
 use App\Domains\Routing\RouteRequest;
 use App\Domains\Routing\RouteResult;
 use App\Domains\Routing\RouteUnavailable;
 use App\Domains\Routing\RoutingProvider;
+use App\Mail\QuoteRequestLeadMail;
 use App\Models\InventoryCategory;
 use App\Models\InventoryItem;
 use App\Models\OrganisationService;
@@ -19,6 +21,7 @@ use App\Models\VehicleType;
 use Database\Seeders\AccessControlSeeder;
 use Database\Seeders\OperationalCatalogueSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 
@@ -114,6 +117,33 @@ it('calculates approved local item totals through the public API without requiri
             ->assertJsonPath('data.total_minor', $total)
             ->assertJsonPath('data.reservation_created', false);
     }
+});
+
+it('recalculates and includes an eligible preliminary estimate in the request and owner notification', function (): void {
+    Mail::fake();
+    $this->organisation->forceFill(['contact_email' => 'provider-alerts@example.test'])->save();
+    $payload = [
+        'channel' => 'direct', 'contact_name' => 'Estimate Guest', 'contact_email' => 'estimate-guest@example.test',
+        'contact_phone' => null, 'transport_service_id' => $this->transportService->public_id,
+        'journey' => ['collection' => ['postcode' => 'PR1 2AB'], 'delivery' => ['postcode' => 'PR2 6LY']],
+        'preferred_date' => now()->addDays(5)->toDateString(), 'preferred_time_window' => null,
+        'instructions' => null,
+        'collection_access' => ['property_type' => 'house', 'floor_level' => 0, 'stairs' => false, 'lift_available' => false,
+            'lift_suitable' => null, 'parking_available' => true, 'walking_distance_metres' => 0],
+        'delivery_access' => ['property_type' => 'house', 'floor_level' => 0, 'stairs' => false, 'lift_available' => false,
+            'lift_suitable' => null, 'parking_available' => true, 'walking_distance_metres' => 0],
+        'items' => [['source' => 'standard', 'item_id' => $this->item->public_id, 'name' => 'Sofa', 'quantity' => 1,
+            'measurement_source' => 'catalogue_estimate']],
+    ];
+
+    $response = $this->postJson('/api/v1/public/websites/'.$this->hostname.'/quote-requests', $payload)->assertCreated()
+        ->assertJsonPath('data.preliminary_estimate.total_minor', 4500);
+    $requestId = $response->json('data.id');
+    $event = DB::table('outbox_events')->where('event_type', 'website.quote-request.created.v1')->where('aggregate_id', $requestId)->firstOrFail();
+    expect(json_decode($event->payload, true)['preliminary_estimate']['total_minor'])->toBe(4500);
+    DB::table('outbox_events')->where('id', $event->id)->update(['status' => 'processing', 'attempts' => 1]);
+    app(DeliverOutboxEvent::class)->handle($event->id, 1);
+    Mail::assertSent(QuoteRequestLeadMail::class, fn (QuoteRequestLeadMail $mail): bool => $mail->hasTo('provider-alerts@example.test') && $mail->details['preliminary_estimate']['total_minor'] === 4500);
 });
 
 it('routes local fixed-price estimates to review beyond the configured road-distance limit', function (): void {

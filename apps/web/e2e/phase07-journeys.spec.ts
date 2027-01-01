@@ -27,6 +27,7 @@ async function submitPublicRequest(page: import('@playwright/test').Page, email:
   }
   if (!withManualInventory) {
     await quotation.locator('input[name="item_photos"]').setInputFiles('e2e/fixtures/sofa.png');
+    await expect(quotation.getByRole('img', { name: 'Selected item photo 1' })).toBeVisible();
     await quotation.getByLabel('I agree to private photo processing for this quotation request.').check();
   }
   await quotation.getByRole('button', { name: 'Get my estimate →', exact: true }).click();
@@ -43,37 +44,35 @@ async function submitPublicRequest(page: import('@playwright/test').Page, email:
   await quotation.getByRole('button', { name: withManualInventory ? 'Save request →' : 'Save request & upload photos →', exact: true }).click();
   const submitted = await emailResponse;
   expect(submitted.status()).toBe(201);
-  await expect(quotation.getByText(/Your request is saved\. Photos will upload and be analysed automatically/)).toBeVisible();
+  await expect(quotation.getByRole('heading', { name: 'Thanks — we’ve got it.' })).toBeVisible();
+  await expect(quotation.getByText('Private access credential', { exact: false })).toHaveCount(0);
+  await expect(quotation.getByRole('button', { name: /Analyse|Confirm item list|Refresh quotation/i })).toHaveCount(0);
 }
 
 test('Journey 2 — customer submits a manual inventory quotation request', async ({ page }) => {
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
   await submitPublicRequest(page, `phase07-manual-${Date.now()}@example.test`, true);
-  const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
-  await expect(recognition.getByText(/Customer reported sofa × 1 · customer reported/)).toBeVisible();
-  await expect(recognition.getByRole('button', { name: 'Confirm item list' })).toBeVisible();
-  await recognition.getByRole('button', { name: 'Confirm item list' }).click();
-  await expect(recognition.getByText('Your item list is confirmed')).toBeVisible();
+  const quotation = page.getByRole('dialog', { name: 'Your quotation' });
+  await expect(quotation.getByText('Your quotation request has been sent to the team.')).toBeVisible();
+  await expect(quotation.getByRole('button', { name: 'Done' })).toBeVisible();
+  await quotation.getByRole('button', { name: 'Done' }).click();
+  await expect(quotation).not.toBeVisible();
 });
 
-test('Journey 3 — customer continues manually after an authorised AI analysis failure', async ({ page }) => {
+test('Journey 3 — photo request uploads and analyses automatically without exposing provider workflow', async ({ page }) => {
   expect(process.env.E2E_TARGET_DATABASE).toBe('vanora_e2e');
+  let analysisRequested = false;
   await page.route('**/api/v1/guest/quote-requests/*/inventory-analyses', route => route.request().method() === 'POST'
-    ? route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'The test AI provider is unavailable.' }) })
+    ? (analysisRequested = true, route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ message: 'The test AI provider is unavailable.' }) }))
     : route.continue());
   await submitPublicRequest(page, `phase07-ai-recovery-${Date.now()}@example.test`, false);
-  const recognition = page.getByRole('region', { name: 'Photo inventory recognition' });
-  await expect(recognition.getByRole('list', { name: 'Uploaded photos' })).toContainText(/sofa\.png.*ready/, { timeout: 120_000 });
-  await expect(recognition.getByRole('status').last()).toContainText('continue with the provider’s manual inventory workflow');
-  const manualItemForm = recognition.locator('details').filter({ hasText: 'Need to add an item manually?' });
-  await manualItemForm.locator('summary').click();
-  await manualItemForm.getByLabel('Item name').fill('Manually recovered bookcase');
-  await manualItemForm.getByLabel('Quantity').fill('1');
-  await manualItemForm.getByRole('button', { name: 'Add item' }).click();
-  await expect(recognition.getByText(/Manually recovered bookcase × 1 · customer reported/)).toBeVisible();
-  await expect(recognition.getByRole('button', { name: 'Confirm item list and continue' })).toBeVisible();
-  await recognition.getByRole('button', { name: 'Confirm item list and continue' }).click();
-  await expect(recognition.getByText('Your item list is confirmed')).toBeVisible();
+  await expect.poll(() => analysisRequested, { timeout: 120_000 }).toBe(true);
+  const quotation = page.getByRole('dialog', { name: 'Your quotation' });
+  await expect(quotation.getByRole('heading', { name: 'Thanks — we’ve got it.' })).toBeVisible();
+  await expect(quotation.getByText(/Your request is saved, but we could not save every photo/)).toHaveCount(0);
+  await expect(quotation.getByText(/analysis|manual inventory|private access credential/i)).toHaveCount(0);
+  await expect(page.getByRole('status').filter({ hasText: 'Your quotation request was received.' })).toBeVisible();
+  await expect(quotation).not.toBeVisible();
 });
 
 test('customer receives a non-binding estimate in the branded modal after selecting catalogue inventory', async ({ page }) => {

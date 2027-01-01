@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1\Inventory;
 use App\Domains\AccessControl\OperationalPermissions;
 use App\Domains\AccessControl\TenantContext;
 use App\Domains\Audit\RecordAuditEvent;
+use App\Domains\Quotations\Actions\CalculatePublicQuoteEstimate;
 use App\Domains\Websites\ResolvePublicWebsiteHost;
 use App\Mail\QuoteRequestVerificationMail;
 use App\Models\InventoryItem;
@@ -14,6 +15,7 @@ use App\Models\OrganisationService;
 use App\Models\QuoteRequest;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
@@ -45,7 +47,7 @@ final class QuoteRequestController
         return $this->create($request, $provider);
     }
 
-    public function createFromWebsite(Request $request, string $hostname, ResolvePublicWebsiteHost $hosts): JsonResponse
+    public function createFromWebsite(Request $request, string $hostname, ResolvePublicWebsiteHost $hosts, CalculatePublicQuoteEstimate $estimate): JsonResponse
     {
         $domain = $hosts->handle($hostname);
         $provider = Organisation::query()->whereKey($domain->organisation_id)->where('status', 'active')->firstOrFail();
@@ -54,10 +56,11 @@ final class QuoteRequestController
 
         // Website requests remain guest-owned even when the browser has an
         // unrelated session. Linking to an account is a verified follow-up.
-        return $this->create($request, $provider, guestOnly: true, publicWebsite: true);
+        return $this->create($request, $provider, guestOnly: true, publicWebsite: true, estimateCalculator: $estimate);
     }
 
-    private function create(Request $request, Organisation $provider, bool $guestOnly = false, bool $publicWebsite = false): JsonResponse
+    private function create(Request $request, Organisation $provider, bool $guestOnly = false, bool $publicWebsite = false,
+        ?CalculatePublicQuoteEstimate $estimateCalculator = null): JsonResponse
     {
         $data = $request->validate([
             'contact_name' => ['required', 'string', 'max:160'], 'contact_email' => ['required', 'email', 'max:254'],
@@ -161,7 +164,33 @@ final class QuoteRequestController
         // quote request journey.
         $verificationCode = $contactVerifiedAt || $data['channel'] === 'direct' ? null : (string) random_int(100000, 999999);
 
-        $quote = DB::transaction(function () use ($data, $provider, $service, $customerId, $contactVerifiedAt, $credential, $verificationCode, $request, $publicWebsite): QuoteRequest {
+        // Recalculate a preliminary price from server-owned catalogue and pricing data.
+        // Mixed/custom/photo-only inventories stay eligible for a request, but do not
+        // receive a possibly misleading partial estimate.
+        $preliminaryEstimate = null;
+        $catalogueOnly = $data['items'] !== [] && collect($data['items'])->every(static fn (array $item): bool => $item['source'] === 'standard' && isset($item['item_id'])
+            && array_intersect(['length_mm', 'width_mm', 'height_mm', 'weight_grams'], array_keys($item)) === []
+            && ! ($item['restricted_goods'] ?? false) && ! ($item['contains_prohibited_goods'] ?? false));
+        if ($publicWebsite && $estimateCalculator !== null && $catalogueOnly) {
+            try {
+                $estimateResult = $estimateCalculator->handle((int) $provider->getKey(), $service->transportService->public_id,
+                    $data['journey']['collection']['postcode'], $data['journey']['delivery']['postcode'],
+                    array_map(static fn (array $item): array => array_filter([
+                        'item_id' => $item['item_id'], 'variant_id' => $item['variant_id'] ?? null, 'quantity' => $item['quantity'],
+                    ], static fn (mixed $value): bool => $value !== null), $data['items']), $data['preferred_date'] ?? null);
+                if (($estimateResult['available'] ?? false) === true) {
+                    $preliminaryEstimate = [
+                        'currency' => $estimateResult['currency'], 'total_minor' => $estimateResult['total_minor'],
+                        'line_items' => $estimateResult['line_items'], 'assumptions' => $estimateResult['assumptions'] ?? [],
+                    ];
+                }
+            } catch (\Throwable) {
+                // Pricing integrations are advisory during request submission. A failure
+                // must not discard a valid customer lead.
+            }
+        }
+
+        $quote = DB::transaction(function () use ($data, $provider, $service, $customerId, $contactVerifiedAt, $credential, $verificationCode, $request, $publicWebsite, $preliminaryEstimate): QuoteRequest {
             $quote = QuoteRequest::query()->create([
                 'provider_organisation_id' => $provider->getKey(), 'customer_user_id' => $customerId,
                 'contact_name' => $data['contact_name'], 'contact_email' => $data['contact_email'], 'contact_phone' => $data['contact_phone'] ?? null,
@@ -240,25 +269,40 @@ final class QuoteRequestController
                     'id' => (string) Str::ulid(), 'event_type' => 'website.quote-request.created.v1',
                     'aggregate_type' => 'quote_request', 'aggregate_id' => $quote->public_id,
                     'organisation_id' => $provider->getKey(), 'payload_version' => 1,
-                    'payload' => json_encode(['quote_request_id' => $quote->public_id], JSON_THROW_ON_ERROR),
+                    'payload' => json_encode(['quote_request_id' => $quote->public_id, 'preliminary_estimate' => $preliminaryEstimate], JSON_THROW_ON_ERROR),
                     'status' => 'pending', 'available_at' => now(), 'attempts' => 0,
                     'created_at' => now(), 'updated_at' => now(),
                 ]);
+                if ($credential !== null) {
+                    DB::table('outbox_events')->insert([
+                        'id' => (string) Str::ulid(), 'event_type' => 'website.quote-request.acknowledged.v1',
+                        'aggregate_type' => 'quote_request', 'aggregate_id' => $quote->public_id,
+                        'organisation_id' => $provider->getKey(), 'payload_version' => 1,
+                        'payload' => json_encode([
+                            'quote_request_id' => $quote->public_id,
+                            'encrypted_credential' => Crypt::encryptString($credential),
+                        ], JSON_THROW_ON_ERROR),
+                        'status' => 'pending', 'available_at' => now(), 'attempts' => 0,
+                        'created_at' => now(), 'updated_at' => now(),
+                    ]);
+                }
             }
 
             return $quote->load('items');
         });
 
+        // Direct guests receive their secure reopen link through the transactional outbox.
+        // Email verification remains a booking-time safeguard, not a quote-request step.
         if ($verificationCode !== null) {
             try {
                 Mail::to($quote->contact_email)->queue(new QuoteRequestVerificationMail($verificationCode, $credential));
             } catch (\Throwable $exception) {
                 report($exception);
-                // Keep the request private and unverified; the same request can be retried by the customer.
             }
         }
         $safe = ['id' => $quote->public_id, 'channel' => $quote->channel, 'status' => $quote->status,
             'preferred_date' => $quote->preferred_date?->toDateString(), 'inventory_confirmed' => $quote->inventory_confirmed,
+            'preliminary_estimate' => $preliminaryEstimate,
             'items' => $quote->items->map(static fn ($item): array => ['id' => $item->public_id, 'name' => $item->snapshot_name, 'quantity' => $item->quantity])];
         $body = ['data' => $safe];
         if ($data['channel'] === 'direct' && $customerId === null) {

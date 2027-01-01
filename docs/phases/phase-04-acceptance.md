@@ -81,6 +81,19 @@ Verification: `verification-artifacts/phase08-acceptance-20270101-142605.log`, r
 - The public production site and configured Mapbox service were not yet rechecked by this local run. Before calling those integrations verified, perform non-mutating live coverage/estimate and sitemap checks after deployment. This run did not create production quotes/bookings, send email, replay outbox events, or exercise real AI photo processing.
 - The customer estimate stays non-binding and does not reserve a vehicle, driver, or time. Driver onboarding, confirmed booking operations and AI image recognition remain separate Phase 05/06 work and are not claimed complete by this change.
 
+## Customer quotation UX and notification follow-up
+
+Verification: `verification-artifacts/phase08-acceptance-20270101-184120.log` (full isolated acceptance workflow, exit code 0).
+
+- The guest quote request now queues a customer acknowledgement and a provider lead notification through the existing outbox. The private access credential is carried only in the encrypted outbox payload, included in the acknowledgement link fragment, and removed from the payload before completion; it is not written to audit metadata.
+- The branded customer modal presents a single post-submit success state and a non-binding estimate where eligible, then closes with a persistent success toast. Customers do not see internal review controls or need to verify email before getting an estimate; email verification remains relevant to booking acceptance.
+- Uploaded photos render a bounded client preview and retain automatic upload/analysis behavior. Suggestions remain advisory and do not set verified measurements, price, capacity, or booking status.
+- Docker Nginx now resolves the web container dynamically at request time, avoiding an intermittent startup failure when API/Nginx/web containers are recreated together.
+- Full isolated acceptance passed: Pest 242 tests/1,408 assertions; Pint 490 files; Larastan no errors; Composer audit no advisories; TypeScript passed; ESLint passed with two existing `browser-api.ts` navigation warnings; Vitest 14 tests/6 files; Next.js build passed; Playwright 13/13 passed; security/MFA/media/tenant tests 67/67 (442 assertions); production API and web images built; encrypted isolated restore passed (51 migrations, 105 synthetic organisations, 20,016 synthetic audit events, 159 foreign keys and private media fixture); source hygiene passed.
+- The frontend dependency scan reports six advisories (2 low, 4 moderate). They did not fail the acceptance workflow and were not changed as part of this focused request.
+- This is local acceptance evidence only. It does not verify production SMTP delivery, production queue processing, Mapbox routing/geocoding, production tenant estimate results, public sitemap/indexing, AI provider availability, or the production booking workflow. Do not treat an outbox enqueue or Mailpit delivery as proof of external production email delivery.
+- Estimates remain non-binding. A request acknowledgement does not create a booking, reserve capacity, or confirm a collection time.
+
 ## Phase boundary
 
 Bookings, reservations, driver/vehicle allocation, marketplace matching/bidding, payments, payouts, live GPS, AI image recognition/provider integration and mobile apps remain out of scope. An accepted quotation is not a booking, payment receipt or scheduled transport. Live routing integration may remain a production blocker if credentials are absent, while local fixture behavior and fail-safe production behavior must still pass.
