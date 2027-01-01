@@ -10,8 +10,9 @@ type ImageRecord = { id: string; filename: string; processing_status: string; se
 type RequestInventory = { inventory_confirmed: boolean; items: Array<{ id: string; name: string; quantity: number; measurement_source: string }> };
 const fieldClass = 'mt-1 block w-full rounded border border-slate-300 p-2';
 
-export function InventoryRecognition({ quoteId, path, authorization, provider = false, onConfirmed, initialFiles = [] }: {
+export function InventoryRecognition({ quoteId, path, authorization, provider = false, onConfirmed, initialFiles = [], initialUploadRetry = 0, onInitialUploadState }: {
   quoteId: string; path: string; authorization?: string; provider?: boolean; onConfirmed?: () => void; initialFiles?: File[];
+  initialUploadRetry?: number; onInitialUploadState?: (state: 'uploading' | 'ready' | 'failed') => void;
 }) {
   const previewDialog = useRef<HTMLDialogElement>(null);
   const [activePreview, setActivePreview] = useState('');
@@ -82,12 +83,14 @@ export function InventoryRecognition({ quoteId, path, authorization, provider = 
     if (!filesToUpload.length) return;
     if (filesToUpload.length > Math.max(0, 10 - images.length)) { setNotice(`Choose up to ${Math.max(0, 10 - images.length)} more photo${10 - images.length === 1 ? '' : 's'} for this request.`); return; }
     analyseAfterUpload.current = true;
+    if (isInitialUpload) onInitialUploadState?.('uploading');
     let uploadedCount = 0;
     setBusy(true); setUploadProgress({ completed: 0, total: filesToUpload.length }); try {
       for (const [index, file] of filesToUpload.entries()) { const body = new FormData(); body.append('image', file); await api(`${base}/images`, { method: 'POST', headers, body }); if (isInitialUpload) initialFilesUploaded.current.add(`${file.name}:${file.size}:${file.lastModified}`); uploadedCount = index + 1; setUploadProgress({ completed: uploadedCount, total: filesToUpload.length }); }
       form?.reset(); await refresh(); setAnalysis(null); setInitialUploadFailed(false); setNotice('Photos uploaded privately. They are being checked and prepared before analysis.');
-    } catch (error) { if (isInitialUpload) setInitialUploadFailed(true); setNotice(`${(error as Error).message} ${uploadedCount} of ${filesToUpload.length} photos uploaded; retry with the remaining photos.`); } finally { setBusy(false); setUploadProgress(null); }
-  }, [base, headers, images.length, refresh]);
+      if (isInitialUpload) onInitialUploadState?.('ready');
+    } catch (error) { if (isInitialUpload) { setInitialUploadFailed(true); onInitialUploadState?.('failed'); } setNotice(`${(error as Error).message} ${uploadedCount} of ${filesToUpload.length} photos uploaded; retry with the remaining photos.`); } finally { setBusy(false); setUploadProgress(null); }
+  }, [base, headers, images.length, onInitialUploadState, refresh]);
 
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); const form = event.currentTarget; const ordinary = Array.from((form.elements.namedItem('photos') as HTMLInputElement).files ?? []); const camera = Array.from((form.elements.namedItem('camera-photos') as HTMLInputElement).files ?? []); const files = [...ordinary, ...camera];
@@ -99,6 +102,13 @@ export function InventoryRecognition({ quoteId, path, authorization, provider = 
     initialUploadStarted.current = true;
     void uploadFiles(initialFiles, undefined, true);
   }, [initialFiles, uploadFiles]);
+
+  const initialUploadRetryStarted = useRef(0);
+  useEffect(() => {
+    if (initialUploadRetry <= initialUploadRetryStarted.current || initialFiles.length === 0) return;
+    initialUploadRetryStarted.current = initialUploadRetry;
+    void uploadFiles(initialFiles, undefined, true);
+  }, [initialFiles, initialUploadRetry, uploadFiles]);
 
   const pollAnalysis = useCallback(async (initial: Analysis) => {
     let current = initial; setAnalysis(current);

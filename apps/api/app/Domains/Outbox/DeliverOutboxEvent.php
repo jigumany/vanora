@@ -8,6 +8,8 @@ use App\Mail\CrmCustomerMessageMail;
 use App\Mail\OrganisationInvitationMail;
 use App\Mail\PublicContactEnquiryMail;
 use App\Mail\QuotationUpdateMail;
+use App\Mail\QuoteRequestAcknowledgementMail;
+use App\Mail\QuoteRequestLeadMail;
 use App\Models\Quotation;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +89,7 @@ final class DeliverOutboxEvent
                     ->leftJoin('transport_services as transport', 'transport.id', '=', 'requests.transport_service_id')
                     ->where('requests.provider_organisation_id', $event->organisation_id)
                     ->where('requests.public_id', $payload['quote_request_id'] ?? '')
-                    ->first(['requests.public_id', 'requests.contact_name', 'requests.contact_email', 'requests.contact_phone',
+                    ->first(['requests.id as internal_id', 'requests.public_id', 'requests.contact_name', 'requests.contact_email', 'requests.contact_phone',
                         'requests.journey', 'requests.preferred_date', 'requests.preferred_time_window', 'requests.instructions',
                         'organisations.name as organisation_name', 'organisations.contact_email as organisation_notification_email',
                         'transport.name as service_name']);
@@ -101,20 +103,45 @@ final class DeliverOutboxEvent
                         $journey = is_array($quote->journey) ? $quote->journey : json_decode((string) $quote->journey, true);
                         $collection = is_array($journey) ? ($journey['collection'] ?? []) : [];
                         $delivery = is_array($journey) ? ($journey['delivery'] ?? []) : [];
-                        $summary = implode("\n", [
-                            'Request reference: '.$quote->public_id,
-                            'Service: '.($quote->service_name ?: 'Not specified'),
-                            'Collection: '.trim(($collection['address_line_1'] ?? '').' '.($collection['postcode'] ?? '')),
-                            'Delivery: '.trim(($delivery['address_line_1'] ?? '').' '.($delivery['postcode'] ?? '')),
-                            'Preferred date: '.($quote->preferred_date ?: 'Flexible'),
-                            'Preferred window: '.($quote->preferred_time_window ?: 'Flexible'),
-                            'Customer note: '.($quote->instructions ?: 'None'),
-                        ]);
-                        Mail::to($recipient)->send(new PublicContactEnquiryMail([
-                            'name' => $quote->contact_name, 'email' => $quote->contact_email, 'phone' => $quote->contact_phone,
-                            'subject' => 'New website quote request '.$quote->public_id, 'message' => $summary,
+                        $items = DB::table('quote_request_items')->where('quote_request_id', $quote->internal_id)
+                            ->orderBy('id')->get(['snapshot_name', 'quantity'])->map(static fn (object $item): array => [
+                                'name' => (string) $item->snapshot_name, 'quantity' => (int) $item->quantity,
+                            ])->all();
+                        $crmUrl = rtrim((string) config('app.frontend_url'), '/').'/app/quotations?queue=review&request='.urlencode($quote->public_id);
+                        Mail::to($recipient)->send(new QuoteRequestLeadMail([
+                            'reference' => $quote->public_id,
+                            'customer_name' => $quote->contact_name,
+                            'customer_email' => $quote->contact_email,
+                            'customer_phone' => $quote->contact_phone,
+                            'service' => $quote->service_name ?: 'Not specified',
+                            'collection' => trim(($collection['address_line_1'] ?? '').' '.($collection['postcode'] ?? '')),
+                            'delivery' => trim(($delivery['address_line_1'] ?? '').' '.($delivery['postcode'] ?? '')),
+                            'preferred_date' => $quote->preferred_date ?: 'Flexible',
+                            'preferred_window' => $quote->preferred_time_window ?: 'Flexible',
+                            'items' => $items,
+                            'instructions' => $quote->instructions ?: null,
                             'organisation' => $quote->organisation_name,
+                            'crm_url' => $crmUrl,
+                            'preliminary_estimate' => is_array($payload['preliminary_estimate'] ?? null) ? $payload['preliminary_estimate'] : null,
                         ]));
+                    }
+                }
+            } elseif ($event->event_type === 'website.quote-request.acknowledged.v1') {
+                $quote = DB::table('quote_requests as requests')
+                    ->join('organisations', 'organisations.id', '=', 'requests.provider_organisation_id')
+                    ->where('requests.provider_organisation_id', $event->organisation_id)
+                    ->where('requests.public_id', $payload['quote_request_id'] ?? '')
+                    ->where('requests.guest_expires_at', '>', now())
+                    ->first(['requests.public_id', 'requests.contact_name', 'requests.contact_email', 'requests.guest_credential_hash',
+                        'organisations.name as organisation_name']);
+                if ($quote !== null && is_string($payload['encrypted_credential'] ?? null)) {
+                    $credential = Crypt::decryptString($payload['encrypted_credential']);
+                    if (hash_equals((string) $quote->guest_credential_hash, hash('sha256', $credential))) {
+                        $requestUrl = rtrim((string) config('app.frontend_url'), '/').'/quote/access#request_id='
+                            .urlencode($quote->public_id).'&credential='.urlencode($credential);
+                        Mail::to($quote->contact_email)->send(new QuoteRequestAcknowledgementMail(
+                            $quote->organisation_name, $quote->contact_name, $quote->public_id, $requestUrl,
+                        ));
                     }
                 }
             } elseif ($event->event_type === 'crm.message.email-requested.v1') {
@@ -183,6 +210,7 @@ final class DeliverOutboxEvent
                     'compliance.document.expiry-reminder.v1' => ['document_id' => $payload['document_id'], 'reminder_type' => $payload['reminder_type']],
                     'website.contact-enquiry.created.v1' => ['enquiry_id' => $payload['enquiry_id']],
                     'website.quote-request.created.v1' => ['quote_request_id' => $payload['quote_request_id']],
+                    'website.quote-request.acknowledged.v1' => ['quote_request_id' => $payload['quote_request_id']],
                     'inventory.analysis.completed.v1' => ['analysis_id' => $payload['analysis_id'], 'status' => $payload['status'], 'suggestion_count' => $payload['suggestion_count']],
                     'inventory.confirmed.v1' => ['quote_request_id' => $payload['quote_request_id'], 'inventory_confirmed' => true,
                         'item_count' => $payload['item_count'], 'actor_type' => $payload['actor_type']],
